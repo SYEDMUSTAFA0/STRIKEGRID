@@ -44,7 +44,9 @@ function getSdk(): CrazyGamesSDK | null {
   return window.CrazyGames?.SDK ?? null;
 }
 
-let initialized = false;
+let initialization: Promise<void> | null = null;
+let settingsListenerAttached = false;
+const muteChangeListeners = new Set<(muted: boolean) => void>();
 let gameplayActive = false;
 
 export interface CrazyGamesInitOptions {
@@ -52,36 +54,61 @@ export interface CrazyGamesInitOptions {
   onAudioMuteChange?: (muted: boolean) => void;
 }
 
-/** Initialize the SDK once and wire up audio-mute + settings listeners. */
+/**
+ * Initialize the SDK once and register any supplied audio-mute listener.
+ *
+ * Callers may invoke this more than once: the SDK initialization and portal
+ * settings subscription are shared, while later callers can still register
+ * their own mute callback (for example, the React application after bootstrap).
+ */
 export async function initCrazyGames(options: CrazyGamesInitOptions = {}): Promise<void> {
+  if (options.onAudioMuteChange) {
+    muteChangeListeners.add(options.onAudioMuteChange);
+  }
+
   const sdk = getSdk();
-  if (!sdk || initialized) return;
-  initialized = true;
+  if (!sdk) return;
 
-  try {
-    await sdk.init();
-  } catch {
-    // Portal init failed — continue running as a normal web game.
+  if (!initialization) {
+    initialization = (async () => {
+      try {
+        await sdk.init();
+      } catch {
+        // Portal init failed — continue running as a normal web game.
+      }
+
+      const applyMute = (settings?: CrazyGamesSettings) => {
+        const muted = settings?.muteAudio ?? sdk.game.settings?.muteAudio;
+        if (typeof muted === 'boolean') {
+          muteChangeListeners.forEach((listener) => listener(muted));
+        }
+      };
+
+      // Reflect the portal's current mute state after initialization.
+      applyMute();
+
+      if (!settingsListenerAttached) {
+        try {
+          sdk.game.settingsChange?.addListener(applyMute);
+        } catch {
+          // settingsChange unavailable on this SDK version — ignore.
+        }
+        try {
+          sdk.addSettingsChangeListener?.(applyMute);
+        } catch {
+          // ignore
+        }
+        settingsListenerAttached = true;
+      }
+    })();
   }
 
-  // Reflect the portal's current mute state immediately, then follow changes.
-  const applyMute = (settings?: CrazyGamesSettings) => {
-    const muted = settings?.muteAudio ?? sdk.game.settings?.muteAudio;
-    if (typeof muted === 'boolean') {
-      options.onAudioMuteChange?.(muted);
-    }
-  };
-  applyMute();
+  await initialization;
 
-  try {
-    sdk.game.settingsChange?.addListener(applyMute);
-  } catch {
-    // settingsChange unavailable on this SDK version — ignore.
-  }
-  try {
-    sdk.addSettingsChangeListener?.(applyMute);
-  } catch {
-    // ignore
+  // A listener may have been registered after the shared initialization ran.
+  const muted = sdk.game.settings?.muteAudio;
+  if (typeof muted === 'boolean' && options.onAudioMuteChange) {
+    options.onAudioMuteChange(muted);
   }
 }
 

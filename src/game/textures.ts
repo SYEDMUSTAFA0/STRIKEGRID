@@ -1236,3 +1236,43 @@ export class ProceduralTextureLibrary {
     this.disposables = [];
   }
 }
+
+// ---------------------------------------------------------------------------
+// Photo-sourced PBR sets (Poly Haven, CC0) shipped in public/textures/.
+// Loaded lazily via TextureLoader; textures populate asynchronously and the
+// material picks them up automatically once decoded.
+// ---------------------------------------------------------------------------
+
+export interface PhotoTextureSet {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  aoMap: THREE.Texture;
+}
+
+const photoTexLoader = new THREE.TextureLoader();
+const photoTexCache = new Map<string, THREE.Texture>();
+
+function loadPhotoTexture(file: string, srgb: boolean, repeat: number): THREE.Texture {
+  const key = `${file}|${srgb}|${repeat}`;
+  const cached = photoTexCache.get(key);
+  if (cached) return cached;
+  const tex = photoTexLoader.load(`/textures/${file}`);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.anisotropy = 4;
+  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+  photoTexCache.set(key, tex);
+  return tex;
+}
+
+export type PolyHavenSetKind = 'asphalt' | 'concrete' | 'metal';
+
+export function createPolyHavenSet(kind: PolyHavenSetKind, repeat = 8): PhotoTextureSet {
+  return {
+    map: loadPhotoTexture(`${kind}_diff.jpg`, true, repeat),
+    normalMap: loadPhotoTexture(`${kind}_nor.jpg`, false, repeat),
+    roughnessMap: loadPhotoTexture(`${kind}_rough.jpg`, false, repeat),
+    aoMap: loadPhotoTexture(`${kind}_ao.jpg`, false, repeat),
+  };
+}

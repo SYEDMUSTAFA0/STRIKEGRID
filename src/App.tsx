@@ -41,6 +41,8 @@ import { VoiceChat } from './game/voice';
 import type { VoiceStatus } from './game/voice';
 import type { ChatLine } from './components/ChatBox';
 import { DIFFICULTY_TIERS } from './game/rules';
+import { getSelectedCharacterId } from './game/characters';
+import { ModelInspect } from './components/ModelInspect';
 import { TouchControls } from './components/TouchControls';
 import type {
   GameSettings,
@@ -196,6 +198,8 @@ export default function App() {
   const [authError, setAuthError] = useState('');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profilePanelOpen, setProfilePanelOpen] = useState(false);
+  const [charSelectOpen, setCharSelectOpen] = useState(false);
+  const [selectedCharacterId, setSelectedCharacterId] = useState(() => getSelectedCharacterId());
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayer[]>([]);
   const [friends, setFriends] = useState<FriendEntry[]>(() => getFriends());
   const [presenceInvite, setPresenceInvite] = useState<PresenceInvite | null>(null);
@@ -228,7 +232,13 @@ export default function App() {
   const onlineIdsRef = useRef<string[]>([]);
   onlineIdsRef.current = onlinePlayers.filter((p) => !p.isSelf).map((p) => p.id);
 
+  // Dev-only GLB inspection mode (?inspect=1): skip the game engine entirely.
+  const inspectMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('inspect');
+
   useEffect(() => {
+    if (inspectMode) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -259,7 +269,7 @@ export default function App() {
       voiceRef.current = null;
     };
     // Mount WebGL engine once
-  }, []);
+  }, [inspectMode]);
 
   const handleUpdateSettings = useCallback((next: Partial<GameSettings>) => {
     const merged: GameSettings = { ...settingsRef.current, ...next };
@@ -916,6 +926,10 @@ export default function App() {
         }
       : null;
 
+  if (inspectMode) {
+    return <ModelInspect />;
+  }
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0b0e13]">
       <div ref={mountRef} data-testid="fps-canvas-container" className="w-full h-full" />
@@ -973,6 +987,11 @@ export default function App() {
         onMpDeploy={handleMpDeploy}
         onDeployNextLevel={handleDeployNextLevel}
         onReplayLevel={handleReplayLevel}
+        charSelectOpen={charSelectOpen}
+        selectedCharacterId={selectedCharacterId}
+        onOpenCharacterSelect={() => setCharSelectOpen(true)}
+        onCloseCharacterSelect={() => setCharSelectOpen(false)}
+        onSelectCharacter={setSelectedCharacterId}
       />
     </main>
   );

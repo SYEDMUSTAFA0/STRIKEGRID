@@ -164,24 +164,6 @@ function addWheelAssembly(
   return wheel;
 }
 
-function topLevelNamedMatches(root: THREE.Object3D, pattern: RegExp): THREE.Object3D[] {
-  const matches: THREE.Object3D[] = [];
-  root.traverse((child) => {
-    if (child === root || !child.name || !pattern.test(child.name)) return;
-    let parent = child.parent;
-    let nested = false;
-    while (parent && parent !== root) {
-      if (parent.name && pattern.test(parent.name)) {
-        nested = true;
-        break;
-      }
-      parent = parent.parent;
-    }
-    if (!nested) matches.push(child);
-  });
-  return matches;
-}
-
 function queueOptionalVehicleModel(
   ctx: WorldBuildContext,
   group: THREE.Group,
@@ -195,9 +177,6 @@ function queueOptionalVehicleModel(
       const normalized = normalizeVehicleModel(model, targetLength);
       if (!normalized) return;
       normalized.position.y = 0;
-      for (const wheel of topLevelNamedMatches(normalized, /wheel|tire|rim|hub/i)) {
-        wheel.visible = false;
-      }
       const externalRoot = new THREE.Group();
       externalRoot.name = 'optionalVehicleModel';
       externalRoot.add(normalized);
@@ -446,8 +425,8 @@ export function addTacticalMotorcycle(
   queueOptionalVehicleModel(
     ctx,
     group,
-    new Set([wheelRoot, shadow]),
-    modelPaths('bike.glb', 'motorcycle.glb', 'bike.gltf'),
+    new Set([shadow]),
+    modelPaths('bike-motor.glb', 'bike-city.glb'),
     2.35,
   );
 
@@ -775,10 +754,10 @@ export function addTacticalVehicle(
   queueOptionalVehicleModel(
     ctx,
     group,
-    new Set([wheelRoot, shadow]),
+    new Set([shadow]),
     variant === 'suv'
-      ? modelPaths('suv.glb', 'car.glb', 'vehicle.glb', 'suv.gltf')
-      : modelPaths('pickup.glb', 'truck.glb', 'car.glb', 'vehicle.glb', 'pickup.gltf'),
+      ? modelPaths('car-suv.glb', 'car-sport.glb', 'car-race.glb')
+      : modelPaths('cargo-truck-6x6.glb', 'car-police.glb', 'car-suv.glb'),
     4.4,
   );
 

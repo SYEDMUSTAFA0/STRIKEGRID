@@ -11,7 +11,9 @@ import {
 import { ProceduralTextureLibrary } from './textures';
 import type { WeaponId, WeaponSkinId } from './types';
 import type { SoundEngine } from './Audio';
+import { classifyImpactSurface } from './World';
 import type { PropDamageOutcome, World } from './World';
+import { loadOptionalModel, modelPaths } from './modelAssets';
 import type { Player } from './Player';
 
 export interface WeaponHitResult {
@@ -176,6 +178,7 @@ export class Weapons {
   private streakResetTimer = 0;
   private swayX = 0;
   private swayY = 0;
+  private idleTime = 0;
   private reloadInsertPlayed = false;
   private switchAnim = 0;
   private readonly disposables: Array<{ dispose: () => void }> = [];
@@ -193,6 +196,16 @@ export class Weapons {
 
     this.initMaterials();
     this.buildRifleModel();
+    // GLB viewmodels are opt-in: the guns50 pack ships untextured flat-color
+    // materials, which read worse than the procedural PBR rifles. Enable with
+    // VITE_GLB_WEAPONS=true to A/B test.
+    if (import.meta.env.VITE_GLB_WEAPONS === 'true') {
+      this.upgradeWeaponWithGlb(this.rifleGroup, 'weapon-rifle.glb', 0.5);
+      this.upgradeWeaponWithGlb(this.pistolGroup, 'weapon-pistol.glb', 0.2);
+      this.upgradeWeaponWithGlb(this.shotgunGroup, 'weapon-shotgun.glb', 0.72);
+      this.upgradeWeaponWithGlb(this.marksmanGroup, 'weapon-sniper.glb', 0.8);
+      this.upgradeWeaponWithGlb(this.smgGroup, 'weapon-smg.glb', 0.45);
+    }
     this.buildPistolModel();
     this.buildShotgunModel();
     this.buildMarksmanModel();
@@ -459,6 +472,42 @@ export class Weapons {
   // =========================================================================
   // 1. MK-18 CARBINE (Sculpted ExtrudeGeometry receiver, optic ring & fluted barrel)
   // =========================================================================
+  /**
+   * Optional GLB viewmodel (Quaternius guns50, CC0). When present it replaces
+   * the procedural meshes inside the weapon group; sway/recoil/reload/ADS
+   * transforms still apply because they animate the parent rigGroup.
+   */
+  private upgradeWeaponWithGlb(group: THREE.Group, file: string, targetLen: number): void {
+    void loadOptionalModel(modelPaths(file)).then((model) => {
+      if (!model) return;
+      const clone = model.clone(true);
+      const box = new THREE.Box3().setFromObject(clone);
+      if (box.isEmpty()) return;
+      const size = box.getSize(new THREE.Vector3());
+      const longest = Math.max(size.x, size.z, size.y * 0.6);
+      if (longest > 0.001) clone.scale.setScalar(targetLen / longest);
+      const scaled = new THREE.Box3().setFromObject(clone);
+      clone.position.set(
+        -(scaled.min.x + scaled.max.x) / 2,
+        -(scaled.min.y + scaled.max.y) / 2 + 0.02,
+        -(scaled.min.z + scaled.max.z) / 2,
+      );
+      clone.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          (o as THREE.Mesh).castShadow = false;
+          (o as THREE.Mesh).receiveShadow = false;
+        }
+      });
+      clone.userData.glbViewmodel = true;
+      group.add(clone);
+      // Hide the procedural parts; keep anchors/muzzle/flash/groups intact.
+      for (const child of group.children) {
+        if (child !== clone && (child as THREE.Mesh).isMesh) child.visible = false;
+      }
+      group.updateMatrixWorld(true);
+    });
+  }
+
   private buildRifleModel(): void {
     const reticleDotMat = new THREE.MeshStandardMaterial({
       color: 0xff4d2e,
@@ -615,6 +664,20 @@ export class Weapons {
     );
     boltGeo.rotateY(Math.PI / 2);
     this.rifleBoltMesh = this.addMeshPart(this.rifleGroup, boltGeo, this.barrelMat, 0.023, 0.012, -0.02);
+
+    // ---- Detail pass: controls & handguard rail ribs ----
+    // Charging handle (left rear of receiver)
+    this.addMeshPart(this.rifleGroup, new THREE.BoxGeometry(0.008, 0.008, 0.03), this.barrelMat, -0.026, 0.034, 0.095);
+    // Forward assist plunger (right side of receiver)
+    this.addMeshPart(this.rifleGroup, new THREE.BoxGeometry(0.007, 0.012, 0.02), this.barrelMat, 0.025, 0.018, -0.075);
+    // Magazine release paddle under the mag well
+    this.addMeshPart(this.rifleGroup, new THREE.BoxGeometry(0.016, 0.005, 0.03), this.railMat, 0, -0.046, -0.045);
+    // Handguard Picatinny ribs
+    for (const rz of [-0.16, -0.215, -0.27, -0.325]) {
+      this.addMeshPart(this.rifleGroup, new THREE.BoxGeometry(0.026, 0.006, 0.012), this.railMat, 0, 0.043, rz);
+    }
+    // Ejection port cover (right receiver side)
+    this.addMeshPart(this.rifleGroup, new THREE.BoxGeometry(0.004, 0.022, 0.05), this.receiverMat, 0.0245, 0.012, -0.015);
 
     this.rifleEjectAnchor.position.set(0.034, 0.014, -0.02);
     this.rifleGroup.add(this.rifleEjectAnchor);
@@ -1910,6 +1973,8 @@ export class Weapons {
         this.reloadElapsed = 0;
         reloadDrop = 0;
         this.resetMagazinePositions();
+        // Rack the charging handle / slide once the fresh mag is seated.
+        if (!spec.isMelee) this.boltKick = 0.032;
       }
     }
 
@@ -1994,6 +2059,16 @@ export class Weapons {
     this.switchAnim = THREE.MathUtils.damp(this.switchAnim, 0, 11, dt);
     this.swayX = THREE.MathUtils.damp(this.swayX, THREE.MathUtils.clamp(-player.lookDeltaX * 0.55, -0.04, 0.04), 12, dt);
     this.swayY = THREE.MathUtils.damp(this.swayY, THREE.MathUtils.clamp(player.lookDeltaY * 0.55, -0.04, 0.04), 12, dt);
+    this.idleTime += dt;
+
+    // Reload envelope: weapon dips and tilts through the middle of the
+    // reload, then settles back — reads as a deliberate mag change.
+    const reloadEnv = this.isReloading
+      ? Math.sin(Math.PI * Math.min(1, this.reloadElapsed / Math.max(0.01, spec.reloadTime)))
+      : 0;
+    // Subtle idle breathing sway when the player isn't moving the camera.
+    const idleSwayX = Math.sin(this.idleTime * 1.7) * 0.0016;
+    const idleSwayY = Math.cos(this.idleTime * 1.3) * 0.0012;
 
     const hipPos = this.grenadeThrowing
       ? { x: 0.15, y: -0.1, z: -0.34 }
@@ -2069,20 +2144,26 @@ export class Weapons {
       (player.isSprinting ? 0.055 : 0) -
       this.switchAnim * 0.16 +
       swingOffsetY +
-      fragOffsetY;
-    const targetZ = (isAds ? adsPos.z : hipPos.z) + this.kickOffsetZ + swingOffsetZ + fragOffsetZ;
+      fragOffsetY -
+      reloadEnv * 0.05;
+    const targetZ =
+      (isAds ? adsPos.z : hipPos.z) +
+      this.kickOffsetZ +
+      swingOffsetZ +
+      fragOffsetZ +
+      reloadEnv * 0.02;
 
     const bobX = Math.cos(moveMetrics.bobPhase * 0.5) * 0.012 * moveMetrics.bobAmount;
     const bobY = Math.abs(Math.sin(moveMetrics.bobPhase)) * -0.014 * moveMetrics.bobAmount;
 
-    this.rigGroup.position.x = THREE.MathUtils.damp(this.rigGroup.position.x, targetX + this.swayX + bobX, 16, dt);
-    this.rigGroup.position.y = THREE.MathUtils.damp(this.rigGroup.position.y, targetY + this.swayY + bobY, 16, dt);
+    this.rigGroup.position.x = THREE.MathUtils.damp(this.rigGroup.position.x, targetX + this.swayX + bobX + idleSwayX, 16, dt);
+    this.rigGroup.position.y = THREE.MathUtils.damp(this.rigGroup.position.y, targetY + this.swayY + bobY + idleSwayY, 16, dt);
     this.rigGroup.position.z = THREE.MathUtils.damp(this.rigGroup.position.z, targetZ, 22, dt);
 
     const sprintRotY = player.isSprinting ? 0.48 : 0;
     const sprintRotZ = player.isSprinting ? 0.22 : player.isSliding ? -0.18 : 0;
-    const reloadRotZ = this.isReloading ? 0.42 : 0;
-    const reloadRotX = this.isReloading ? -0.28 : 0;
+    const reloadRotZ = reloadEnv * 0.5;
+    const reloadRotX = -reloadEnv * 0.34;
 
     this.rigGroup.rotation.x = THREE.MathUtils.damp(
       this.rigGroup.rotation.x,
@@ -2153,7 +2234,7 @@ export class Weapons {
         ? firstEnemy.face.normal.clone().transformDirection(firstEnemy.object.matrixWorld)
         : _dir.clone().negate();
 
-      this.world.spawnSparks(firstEnemy.point, normal, 10);
+      this.world.spawnSparks(firstEnemy.point, normal, 10, 0xc23b2e);
       onHitEnemy({
         enemyId,
         zone,
@@ -2168,7 +2249,7 @@ export class Weapons {
       const normal = firstWorld.face
         ? firstWorld.face.normal.clone().transformDirection(firstWorld.object.matrixWorld)
         : _dir.clone().negate();
-      this.world.spawnSparks(firstWorld.point, normal, 7);
+      this.world.spawnSparks(firstWorld.point, normal, 7, classifyImpactSurface(firstWorld.object));
       const propOutcome = this.world.damageProp(firstWorld.object, knifeSpec.damage);
       if (propOutcome) {
         onHitProp?.(propOutcome);
@@ -2314,7 +2395,7 @@ export class Weapons {
           : _dir.clone().negate();
 
         this.world.spawnTracer(_muzzleWorld, firstEnemy.point);
-        this.world.spawnSparks(firstEnemy.point, normal, isCrit ? 12 : 6);
+        this.world.spawnSparks(firstEnemy.point, normal, isCrit ? 12 : 6, 0xc23b2e);
 
         onHitEnemy({
           enemyId,
@@ -2331,7 +2412,12 @@ export class Weapons {
           : _dir.clone().negate();
 
         this.world.spawnTracer(_muzzleWorld, firstWorld.point);
-        this.world.spawnSparks(firstWorld.point, normal, pellets > 1 ? 4 : 8);
+        this.world.spawnSparks(
+          firstWorld.point,
+          normal,
+          pellets > 1 ? 4 : 8,
+          classifyImpactSurface(firstWorld.object),
+        );
         if (p < 3) {
           this.world.spawnBulletDecal(firstWorld.point, normal);
         }

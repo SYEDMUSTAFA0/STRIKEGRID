@@ -1,10 +1,12 @@
-import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
+import { createRoot } from 'react-dom/client';
+import App from './App';
 import './index.css';
-import {cgLoadingStart, syncCrazyGamesData} from './game/crazygames';
+import { cgLoadingStart, initCrazyGames, syncCrazyGamesData } from './game/crazygames';
 
-// Hydrate CrazyGames SDK.data into localStorage before first render so
-// returning players keep progress/unlocks. Safe no-op off-portal.
+// SDK v3 must be initialized before calling its game/data modules. Start the
+// measured loading window only after init, then hydrate saved data before React
+// mounts. App.tsx calls cgLoadingStop once the Three.js engine is constructed.
+await initCrazyGames();
 cgLoadingStart();
 await syncCrazyGamesData();
 

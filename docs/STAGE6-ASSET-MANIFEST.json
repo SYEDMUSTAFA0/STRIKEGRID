@@ -1,0 +1,1258 @@
+[
+ {
+  "file": "Military_Male_01.glb",
+  "folder": "human",
+  "size_kb": 1909,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4135,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_02-custom (1).glb",
+  "folder": "human",
+  "size_kb": 1081,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_02-custom (2).glb",
+  "folder": "human",
+  "size_kb": 1081,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_02-custom (3).glb",
+  "folder": "human",
+  "size_kb": 1081,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_02-custom (4).glb",
+  "folder": "human",
+  "size_kb": 1081,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_02-custom (5).glb",
+  "folder": "human",
+  "size_kb": 1081,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_02-custom.glb",
+  "folder": "human",
+  "size_kb": 1081,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_02.glb",
+  "folder": "human",
+  "size_kb": 1080,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 1724,
+  "images": 4
+ },
+ {
+  "file": "Military_Male_03-custom (1).glb",
+  "folder": "human",
+  "size_kb": 1747,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4028,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_03-custom (2).glb",
+  "folder": "human",
+  "size_kb": 1747,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4028,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_03-custom (3).glb",
+  "folder": "human",
+  "size_kb": 1747,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4028,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_03-custom (4).glb",
+  "folder": "human",
+  "size_kb": 1747,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4028,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_03-custom.glb",
+  "folder": "human",
+  "size_kb": 1747,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4028,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_03.glb",
+  "folder": "human",
+  "size_kb": 1747,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4028,
+  "images": 10
+ },
+ {
+  "file": "Military_Male_04.glb",
+  "folder": "human",
+  "size_kb": 1507,
+  "meshes": 1,
+  "skins": 1,
+  "anims": [],
+  "triangles": 4042,
+  "images": 8
+ },
+ {
+  "file": "abm-TerrainWalls01_Art.glb",
+  "folder": "others",
+  "size_kb": 55,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 1,
+  "images": 1
+ },
+ {
+  "file": "autumn-maple.glb",
+  "folder": "others",
+  "size_kb": 621,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 2722,
+  "images": 6
+ },
+ {
+  "file": "avatar-garden-BasePalmTree01.glb",
+  "folder": "others",
+  "size_kb": 197,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 528,
+  "images": 4
+ },
+ {
+  "file": "avatar-garden-Bush02.glb",
+  "folder": "others",
+  "size_kb": 109,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 377,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Bush03.glb",
+  "folder": "others",
+  "size_kb": 320,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 619,
+  "images": 6
+ },
+ {
+  "file": "avatar-garden-Bush04.glb",
+  "folder": "others",
+  "size_kb": 77,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 88,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Bush06.glb",
+  "folder": "others",
+  "size_kb": 196,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 251,
+  "images": 5
+ },
+ {
+  "file": "avatar-garden-Flower01.glb",
+  "folder": "others",
+  "size_kb": 131,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 7,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Flower02.glb",
+  "folder": "others",
+  "size_kb": 131,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 7,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Flower03.glb",
+  "folder": "others",
+  "size_kb": 131,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 7,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Flower04.glb",
+  "folder": "others",
+  "size_kb": 131,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 7,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Flower05.glb",
+  "folder": "others",
+  "size_kb": 131,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 7,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-PalmTree02.glb",
+  "folder": "others",
+  "size_kb": 254,
+  "meshes": 2,
+  "skins": 0,
+  "anims": [],
+  "triangles": 502,
+  "images": 4
+ },
+ {
+  "file": "avatar-garden-PalmTree03.glb",
+  "folder": "others",
+  "size_kb": 254,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 508,
+  "images": 4
+ },
+ {
+  "file": "avatar-garden-Star01.glb",
+  "folder": "others",
+  "size_kb": 31,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 29,
+  "images": 1
+ },
+ {
+  "file": "avatar-garden-Stone03.glb",
+  "folder": "others",
+  "size_kb": 83,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 41,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Stone04.glb",
+  "folder": "others",
+  "size_kb": 82,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 29,
+  "images": 2
+ },
+ {
+  "file": "avatar-garden-Tree01.glb",
+  "folder": "others",
+  "size_kb": 152,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 319,
+  "images": 4
+ },
+ {
+  "file": "avatar-garden-Trunk01.glb",
+  "folder": "others",
+  "size_kb": 91,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 79,
+  "images": 2
+ },
+ {
+  "file": "avatar-show-Banana_Plant.glb",
+  "folder": "others",
+  "size_kb": 188,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 1012,
+  "images": 3
+ },
+ {
+  "file": "avatar-show-Pot_Plant.glb",
+  "folder": "others",
+  "size_kb": 39,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 135,
+  "images": 1
+ },
+ {
+  "file": "birch-tree.glb",
+  "folder": "others",
+  "size_kb": 664,
+  "meshes": 2,
+  "skins": 0,
+  "anims": [],
+  "triangles": 3250,
+  "images": 5
+ },
+ {
+  "file": "dead-tree.glb",
+  "folder": "others",
+  "size_kb": 342,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 1466,
+  "images": 2
+ },
+ {
+  "file": "fantasy-town-kit-tree-high-crooked.glb",
+  "folder": "others",
+  "size_kb": 12,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 129,
+  "images": 1
+ },
+ {
+  "file": "fern.glb",
+  "folder": "others",
+  "size_kb": 200,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 1074,
+  "images": 1
+ },
+ {
+  "file": "Gemini.glb",
+  "folder": "others",
+  "size_kb": 467,
+  "meshes": 76,
+  "skins": 0,
+  "anims": [
+   "gemini_carAction",
+   "group12 10Action",
+   "group12 11Action",
+   "group12 12Action",
+   "group12 13Action",
+   "group12 14Action",
+   "group12 15Action",
+   "group12 16Action",
+   "group12 17Action",
+   "group12 18Action",
+   "group12 19Action",
+   "group12 20Action",
+   "group12 21Action",
+   "group12 22Action",
+   "group12 23Action",
+   "group12 24Action",
+   "group12 25Action",
+   "group12 26Action",
+   "group12 27Action",
+   "group12 28Action",
+   "group12 29Action",
+   "group12 30Action",
+   "group12 31Action",
+   "group12 32Action",
+   "group12 33Action",
+   "group12 34Action",
+   "group12 35Action",
+   "group12 36Action",
+   "group12 37Action",
+   "group12 38Action",
+   "group12 39Action",
+   "group12 40Action",
+   "group12 41Action",
+   "group12 42Action",
+   "group12 43Action",
+   "group12 44Action",
+   "group12 45Action",
+   "group12 46Action",
+   "group12 47Action",
+   "group12 48Action",
+   "group12 49Action",
+   "group12 50Action",
+   "group12 g1Action",
+   "group12 g2Action",
+   "group12 g3Action",
+   "group12 g4Action",
+   "group12 g5Action",
+   "group12 g6Action",
+   "group12 g7Action",
+   "group12 g8Action",
+   "group12 g9Action",
+   "group12 grAction",
+   "group15 grAction",
+   "group15 p1Action",
+   "group15 pCAction",
+   "group18 poAction",
+   "group19 poAction",
+   "group28 10Action",
+   "group28 11Action",
+   "group28 p1Action",
+   "group28 p2Action",
+   "group28 p3Action",
+   "group28 p4Action",
+   "group28 p5Action",
+   "group28 p6Action",
+   "group28 p7Action",
+   "group28 p8Action",
+   "group28 p9Action",
+   "group28 pCAction",
+   "pCube5 groAction",
+   "pCube68 grAction",
+   "pCube71 grAction",
+   "pCylinder1Action",
+   "polySurfa1Action",
+   "polySurfa2Action",
+   "polySurfa3Action",
+   "polySurfacAction"
+  ],
+  "triangles": 7527,
+  "images": 4
+ },
+ {
+  "file": "graveyard-kit-pine.glb",
+  "folder": "others",
+  "size_kb": 16,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 223,
+  "images": 1
+ },
+ {
+  "file": "halloween-bits-tree_pine_orange_small.glb",
+  "folder": "others",
+  "size_kb": 20,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 128,
+  "images": 1
+ },
+ {
+  "file": "holiday-kit-tree-snow-a.glb",
+  "folder": "others",
+  "size_kb": 18,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 211,
+  "images": 1
+ },
+ {
+  "file": "holiday-kit-tree-snow-c.glb",
+  "folder": "others",
+  "size_kb": 15,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 147,
+  "images": 1
+ },
+ {
+  "file": "oak-tree.glb",
+  "folder": "others",
+  "size_kb": 702,
+  "meshes": 2,
+  "skins": 0,
+  "anims": [],
+  "triangles": 3864,
+  "images": 3
+ },
+ {
+  "file": "pine-tree.glb",
+  "folder": "others",
+  "size_kb": 1619,
+  "meshes": 2,
+  "skins": 0,
+  "anims": [],
+  "triangles": 9859,
+  "images": 3
+ },
+ {
+  "file": "round-bush.glb",
+  "folder": "others",
+  "size_kb": 169,
+  "meshes": 2,
+  "skins": 0,
+  "anims": [],
+  "triangles": 423,
+  "images": 3
+ },
+ {
+  "file": "ship-cannon.glb",
+  "folder": "others",
+  "size_kb": 991,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 4055,
+  "images": 3
+ },
+ {
+  "file": "shipping-container-proz (1).glb",
+  "folder": "others",
+  "size_kb": 1284,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 2401,
+  "images": 3
+ },
+ {
+  "file": "shipping-container-proz.glb",
+  "folder": "others",
+  "size_kb": 1284,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 2401,
+  "images": 3
+ },
+ {
+  "file": "tree-stump.glb",
+  "folder": "others",
+  "size_kb": 405,
+  "meshes": 1,
+  "skins": 0,
+  "anims": [],
+  "triangles": 362,
+  "images": 5
+ },
+ {
+  "file": "apc-8x8.glb",
+  "folder": "vehicles",
+  "size_kb": 629,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 2934,
+  "images": 11
+ },
+ {
+  "file": "battle-tank.glb",
+  "folder": "vehicles",
+  "size_kb": 1914,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 11235,
+  "images": 13
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (1).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (2).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (3).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (4).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (5).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (6).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom (7).glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike-custom.glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-carbon-racing-bike.glb",
+  "folder": "vehicles",
+  "size_kb": 3764,
+  "meshes": 286,
+  "skins": 4,
+  "anims": [
+   "Holobike_Loop"
+  ],
+  "triangles": 44747,
+  "images": 11
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (1).glb",
+  "folder": "vehicles",
+  "size_kb": 501,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (10).glb",
+  "folder": "vehicles",
+  "size_kb": 559,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (2).glb",
+  "folder": "vehicles",
+  "size_kb": 501,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (3).glb",
+  "folder": "vehicles",
+  "size_kb": 501,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (4).glb",
+  "folder": "vehicles",
+  "size_kb": 559,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (5).glb",
+  "folder": "vehicles",
+  "size_kb": 560,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (6).glb",
+  "folder": "vehicles",
+  "size_kb": 560,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (7).glb",
+  "folder": "vehicles",
+  "size_kb": 559,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (8).glb",
+  "folder": "vehicles",
+  "size_kb": 559,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom (9).glb",
+  "folder": "vehicles",
+  "size_kb": 560,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-cyberpunk-motorbike-custom.glb",
+  "folder": "vehicles",
+  "size_kb": 501,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14378,
+  "images": 2
+ },
+ {
+  "file": "bikes-urban-bicycle-custom (1).glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle-custom (2).glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle-custom (3).glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle-custom (4).glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle-custom (5).glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle-custom (6).glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle-custom.glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "bikes-urban-bicycle.glb",
+  "folder": "vehicles",
+  "size_kb": 1264,
+  "meshes": 175,
+  "skins": 0,
+  "anims": [],
+  "triangles": 14026,
+  "images": 6
+ },
+ {
+  "file": "car-kit-firetruck.glb",
+  "folder": "vehicles",
+  "size_kb": 65,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 998,
+  "images": 1
+ },
+ {
+  "file": "car-kit-police.glb",
+  "folder": "vehicles",
+  "size_kb": 59,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 850,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (1).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (2).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (3).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (4).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (5).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (6).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (7).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (8).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom (9).glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future-custom.glb",
+  "folder": "vehicles",
+  "size_kb": 93,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-race-future.glb",
+  "folder": "vehicles",
+  "size_kb": 53,
+  "meshes": 3,
+  "skins": 0,
+  "anims": [],
+  "triangles": 714,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (1).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (2).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (3).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (4).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (5).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (6).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (7).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom (8).glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports-custom.glb",
+  "folder": "vehicles",
+  "size_kb": 96,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-sedan-sports.glb",
+  "folder": "vehicles",
+  "size_kb": 57,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 737,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (1).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (2).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (3).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (4).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (5).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (6).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom (7).glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv-custom.glb",
+  "folder": "vehicles",
+  "size_kb": 101,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "car-kit-suv.glb",
+  "folder": "vehicles",
+  "size_kb": 61,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 927,
+  "images": 1
+ },
+ {
+  "file": "cargo-truck-6x6.glb",
+  "folder": "vehicles",
+  "size_kb": 1009,
+  "meshes": 2,
+  "skins": 0,
+  "anims": [],
+  "triangles": 5491,
+  "images": 9
+ },
+ {
+  "file": "mrap-4x4.glb",
+  "folder": "vehicles",
+  "size_kb": 739,
+  "meshes": 4,
+  "skins": 0,
+  "anims": [],
+  "triangles": 4148,
+  "images": 9
+ }
+]

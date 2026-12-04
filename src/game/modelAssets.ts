@@ -3,11 +3,17 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const loader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Object3D | null>>();
+let loadedModelCount = 0;
 
-// Optional external GLB/GLTF upgrades are opt-in: set VITE_EXTERNAL_MODELS=true
-// and drop the files into public/models/ to enable them. When disabled the path
-// list is empty so no asset URLs are emitted (keeps portal asset checks clean).
-const EXTERNAL_MODELS_ENABLED = import.meta.env.VITE_EXTERNAL_MODELS === 'true';
+/** Number of GLB templates successfully decoded this session (diagnostics). */
+export function getLoadedModelCount(): number {
+  return loadedModelCount;
+}
+
+// Local GLB upgrades ship in public/models/ and are enabled by default.
+// Set VITE_EXTERNAL_MODELS=false to force the procedural fallbacks (e.g. for
+// builds that must not reference /models/ URLs at all).
+const EXTERNAL_MODELS_ENABLED = import.meta.env.VITE_EXTERNAL_MODELS !== 'false';
 
 export function modelPaths(...names: string[]): string[] {
   return EXTERNAL_MODELS_ENABLED ? names.map((n) => `/models/${n}`) : [];
@@ -29,8 +35,11 @@ async function loadTemplate(url: string): Promise<THREE.Object3D | null> {
 
   try {
     const gltf = await loader.loadAsync(url);
+    gltf.scene.userData.animations = gltf.animations;
+    loadedModelCount++;
     return gltf.scene;
-  } catch {
+  } catch (err) {
+    console.warn(`[models] failed to load ${url}:`, err);
     return null;
   }
 }
@@ -112,4 +121,32 @@ export function normalizeVehicleModel(
   const min = scaledBox.min;
   wrapper.position.set(-center.x, -min.y, -center.z);
   return wrapper;
+}
+
+/**
+ * Retargets an AnimationClip onto a different node naming scheme by rewriting
+ * each track's node name through `nodeMap`. Used to play clips authored for
+ * one rig (e.g. the vinish 17-bone soldier) on another (e.g. 3ds Max Biped
+ * "Bip01 ..." joints). Tracks whose node has no mapping are dropped.
+ */
+export function retargetAnimationClip(
+  clip: THREE.AnimationClip,
+  nodeMap: Record<string, string>,
+): THREE.AnimationClip {
+  const tracks: THREE.KeyframeTrack[] = [];
+  for (const t of clip.tracks) {
+    const dot = t.name.lastIndexOf('.');
+    if (dot < 0) continue;
+    const node = t.name.slice(0, dot);
+    const mapped = nodeMap[node];
+    if (!mapped) continue;
+    const suffix = t.name.slice(dot);
+    const Ctor = t.constructor as new (
+      name: string,
+      times: ArrayLike<number>,
+      values: ArrayLike<number>,
+    ) => THREE.KeyframeTrack;
+    tracks.push(new Ctor(mapped + suffix, t.times, t.values));
+  }
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }

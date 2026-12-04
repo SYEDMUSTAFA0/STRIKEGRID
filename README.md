@@ -1,6 +1,6 @@
 # STRIKEGRID (SECTOR 09) — 3D Tactical FPS
 
-A browser-based 3D tactical first-person shooter built with **Three.js**, **WebGL**, **TypeScript**, and the **Web Audio API**, developed in **Google AI Studio**.
+STRIKEGRID (SECTOR 09) is a browser-based 3D tactical first-person shooter built with **Three.js**, **WebGL**, **TypeScript**, and the **Web Audio API**, developed in **Google AI Studio**.
 
 ## Overview
 
@@ -8,7 +8,7 @@ A browser-based 3D tactical first-person shooter built with **Three.js**, **WebG
 
 ## Key Features
 
-- **Three Playable Arenas** (`src/game/World.ts`):
+- **Six Playable Arenas** (`src/game/World.ts`, `src/game/rules.ts`):
   - **Sector 09 (`dusk_yard`):** Industrial shipping container compound at dusk with overhead catwalks, steel ramps, gantry crane, and hazard barrels.
   - **Arctic Outpost (`arctic_outpost`):** Snow-covered military research base with radar domes, bunkers, snowbank ramps, falling snow, and cool directional lighting.
   - **Desert Compound (`desert_compound`):** Sun-baked sandstone fortress with walkable arches, sniper perches/ramps, sandbag barricades, and warm daylight atmosphere.

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+import { retargetAnimationClip } from './modelAssets';
 import {
   ENEMY_SPECS,
   computeExplosionSplashDamage,
@@ -12,7 +14,9 @@ import {
 } from './rules';
 import { ProceduralTextureLibrary } from './textures';
 import { findNamedDescendant, loadOptionalModel, modelPaths, normalizeModelHeight } from './modelAssets';
+import { CHARACTERS, BIP01_NODE_MAP } from './characters';
 import type { EnemyAIState, EnemyArchetype, EnemyRole, WeaponSkinId } from './types';
+import { classifyImpactSurface } from './World';
 import type { World } from './World';
 import type { SoundEngine } from './Audio';
 import type { Player } from './Player';
@@ -140,6 +144,11 @@ interface EnemyActor {
   lookTimer: number;
   lookTargetYaw: number;
   losCache: boolean;
+  /** Skeletal animation state for external GLB bodies (null = procedural rig). */
+  extMixer?: THREE.AnimationMixer | null;
+  extActions?: Map<string, THREE.AnimationAction> | null;
+  extAction?: string | null;
+  extLastPos?: THREE.Vector3;
 }
 
 export class Enemies {
@@ -235,6 +244,9 @@ export class Enemies {
   private readonly carbonTex: ReturnType<ProceduralTextureLibrary['createCarbonFiberSet']>;
   private optionalHeadTemplate: THREE.Object3D | null = null;
   private optionalBodyTemplate: THREE.Object3D | null = null;
+  private optionalBodyAnimations: THREE.AnimationClip[] = [];
+  /** Additional soldier skins sharing the same rig (Military_Male_02..04). */
+  private optionalBodyVariantTemplates: THREE.Object3D[] = [];
   private optionalHeadRequest = false;
 
   constructor(
@@ -752,7 +764,7 @@ export class Enemies {
     this.optionalHeadRequest = true;
     // Prefer a full-body soldier GLB; fall back to a head-only asset, then to
     // the fully procedural sculpted human when neither file is present.
-    void loadOptionalModel(modelPaths('soldier_body.glb', 'soldier.glb')).then((model) => {
+    void loadOptionalModel(modelPaths('soldier_body.glb')).then((model) => {
       if (model) {
         const bodyNode = findNamedDescendant(
           model,
@@ -763,10 +775,37 @@ export class Enemies {
           if ((o as THREE.SkinnedMesh).isSkinnedMesh) hasSkinnedMesh = true;
         });
         if (bodyNode || hasSkinnedMesh) {
-          this.optionalBodyTemplate = bodyNode ?? model;
+          // Prefer the model root for skinned assets: cloning a matched bone
+          // node would drop the SkinnedMesh and break the skeleton binding.
+          this.optionalBodyTemplate = hasSkinnedMesh ? model : (bodyNode ?? model);
+          this.optionalBodyAnimations =
+            (model.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
           for (const actor of this.actors) {
             this.applyExternalBody(actor);
           }
+          // Body meshes without embedded clips (e.g. Biped-rigged humans) borrow
+          // clips from soldier_anims.glb, retargeted onto the Bip01 skeleton.
+          if (this.optionalBodyAnimations.length === 0) {
+            this.loadAnimationDonor(model);
+          }
+          // Load all alternate soldier skins for per-enemy variety (same rig).
+          void Promise.all(
+            CHARACTERS.filter((c) => c.file && c.file !== 'soldier_body.glb').map(
+              (c) => loadOptionalModel(modelPaths(c.file!)),
+            ),
+          ).then((models) => {
+            this.optionalBodyVariantTemplates = models.filter((m): m is THREE.Object3D => {
+              if (!m) return false;
+              let skinned = false;
+              m.traverse((o) => {
+                if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = true;
+              });
+              return skinned;
+            });
+            if (this.optionalBodyTemplate) {
+              this.optionalBodyVariantTemplates.unshift(this.optionalBodyTemplate);
+            }
+          });
           return;
         }
         const headNode = findNamedDescendant(model, /head|face|helmet/i);
@@ -778,25 +817,82 @@ export class Enemies {
           return;
         }
       }
-      void loadOptionalModel(modelPaths('soldier_head.glb')).then((headModel) => {
-        if (!headModel) return;
-        const headNode = findNamedDescendant(headModel, /head|face|helmet/i);
-        if (!headNode) return;
-        this.optionalHeadTemplate = headNode;
-        for (const actor of this.actors) {
-          this.applyExternalHead(actor.headGroup);
-        }
-      });
     });
+  }
+
+  /** Loads soldier_anims.glb clips and attaches mixers to live actors. */
+  private loadAnimationDonor(bodyModel: THREE.Object3D): void {
+    const isBip = findNamedDescendant(bodyModel, /Bip01 Pelvis/i) != null;
+    void loadOptionalModel(modelPaths('soldier_anims.glb')).then((animModel) => {
+      const clips =
+        (animModel?.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
+      if (clips.length === 0) return;
+      this.optionalBodyAnimations = isBip
+        ? clips.map((c) => retargetAnimationClip(c, BIP01_NODE_MAP))
+        : clips;
+      for (const actor of this.actors) {
+        if (actor.extMixer) continue;
+        const wrapper = actor.group.children.find(
+          (c) => c.userData.externalBodyApplied === true,
+        );
+        if (wrapper) this.setupExternalAnimation(actor, wrapper);
+      }
+    });
+  }
+
+  /** Build the AnimationMixer/action map for an external GLB body. */
+  private setupExternalAnimation(actor: EnemyActor, wrapper: THREE.Object3D): void {
+    if (actor.extMixer || this.optionalBodyAnimations.length === 0) return;
+    const mixer = new THREE.AnimationMixer(wrapper);
+    const actions = new Map<string, THREE.AnimationAction>();
+    const wanted: Array<[string, RegExp]> = [
+      ['idle', /^idle$/i],
+      ['walk', /walk/i],
+      ['run', /run|sprint/i],
+      ['shoot', /shoot|ranged_shooting|firing/i],
+      ['hit', /hit/i],
+      ['death', /^(death_[ab])(?!_pose)|^die/i],
+      ['jump', /jump/i],
+    ];
+    for (const clip of this.optionalBodyAnimations) {
+      for (const [key, re] of wanted) {
+        if (!actions.has(key) && re.test(clip.name)) {
+          actions.set(key, mixer.clipAction(clip));
+        }
+      }
+    }
+    const death = actions.get('death');
+    if (death) {
+      death.setLoop(THREE.LoopOnce, 1);
+      death.clampWhenFinished = true;
+    }
+    actor.extMixer = mixer;
+    actor.extActions = actions;
+    actor.extAction = null;
+    actor.extLastPos = actor.group.position.clone();
+    const idle = actions.get('idle');
+    if (idle) {
+      idle.play();
+      actor.extAction = 'idle';
+    }
   }
 
   /** Swap the entire procedural soldier for an external GLB body when present. */
   private applyExternalBody(actor: EnemyActor): void {
-    if (!this.optionalBodyTemplate || actor.group.userData.externalBodyApplied) return;
-    const clone = this.optionalBodyTemplate.clone(true);
+    if (actor.group.userData.externalBodyApplied) return;
+    const tpl =
+      this.optionalBodyVariantTemplates.length > 0
+        ? this.optionalBodyVariantTemplates[actor.id % this.optionalBodyVariantTemplates.length]
+        : this.optionalBodyTemplate;
+    if (!tpl) return;
+    // SkeletonUtils.clone preserves bone hierarchy + SkinnedMesh binding;
+    // plain Object3D.clone would leave skinned meshes bound to the template.
+    const clone = skeletonClone(tpl);
     const wrapper = normalizeModelHeight(clone, 1.8, 0.9);
     if (!wrapper) return;
     wrapper.userData.externalBodyApplied = true;
+
+    this.setupExternalAnimation(actor, wrapper);
 
     // Hide the procedural rig, keep the blob shadow, and retarget hitboxes
     // onto the external mesh so shooting/damage keeps working.
@@ -926,6 +1022,7 @@ export class Enemies {
       actor.laserLine.geometry.dispose();
       actor.laserMat.dispose();
       actor.vestMat.dispose();
+      actor.extMixer?.stopAllAction();
     }
     this.actors.length = 0;
     this.hitboxMeshes.length = 0;
@@ -1515,7 +1612,7 @@ export class Enemies {
     laserLine.visible = false;
     this.scene.add(laserLine);
 
-    this.actors.push({
+    const actor: EnemyActor = {
       id,
       archetype,
       role,
@@ -1564,7 +1661,10 @@ export class Enemies {
       lookTimer: 1.5 + (id % 5) * 0.9,
       lookTargetYaw: 0,
       losCache: false,
-    });
+    };
+    this.actors.push(actor);
+    // Swap the procedural rig for a real soldier GLB when templates are ready.
+    this.applyExternalBody(actor);
   }
 
   /** Radius within which idle sentries proactively agitate (level-scaled). */
@@ -1702,6 +1802,8 @@ export class Enemies {
         a.flinchTimer = Math.max(0, a.flinchTimer - dt);
       }
 
+      this.updateExtAnim(a, dt, player.position);
+
       if (a.state === 'ko') {
         a.koTimer -= dt;
         const t = 1 - Math.max(0, a.koTimer / 0.55);
@@ -1725,6 +1827,7 @@ export class Enemies {
           a.laserLine.geometry.dispose();
           a.laserMat.dispose();
           a.vestMat.dispose();
+          a.extMixer?.stopAllAction();
           this.actors.splice(i, 1);
         }
         continue;
@@ -1891,6 +1994,48 @@ export class Enemies {
     }
   }
 
+  /** Drive the external GLB skeleton: idle/walk/run/shoot/death by AI state. */
+  private updateExtAnim(a: EnemyActor, dt: number, playerPos?: THREE.Vector3): void {
+    const mixer = a.extMixer;
+    const actions = a.extActions;
+    if (!mixer || !actions || actions.size === 0) return;
+
+    // Perf: beyond ~55 m the skeletal update is skipped — the pose holds and
+    // resumes correctly when the actor re-enters range.
+    if (playerPos && a.group.position.distanceToSquared(playerPos) > 55 * 55) {
+      return;
+    }
+
+    let desired = 'idle';
+    if (a.state === 'ko') {
+      desired = 'death';
+    } else if (a.state === 'attack') {
+      desired = 'shoot';
+    } else if (a.extLastPos) {
+      const speed = a.extLastPos.distanceTo(a.group.position) / Math.max(dt, 1e-4);
+      a.extLastPos.copy(a.group.position);
+      desired = speed > 3.4 ? 'run' : speed > 0.5 ? 'walk' : 'idle';
+    }
+
+    if (desired !== a.extAction) {
+      const prev = a.extAction ? actions.get(a.extAction) : null;
+      const next = actions.get(desired) ?? actions.get('idle');
+      if (next && next !== prev) {
+        next.reset().fadeIn(0.18).play();
+        if (prev) prev.fadeOut(0.18);
+        a.extAction = desired;
+      }
+    }
+    mixer.update(dt);
+  }
+
+  /** Diagnostics: actors currently running a skeletal AnimationMixer. */
+  getExtMixerCount(): number {
+    let n = 0;
+    for (const a of this.actors) if (a.extMixer) n++;
+    return n;
+  }
+
   private stepPatrol(a: EnemyActor, speed: number, dt: number): void {
     if (this.world.waypoints.length === 0) return;
     const wp = this.world.waypoints[a.waypointIndex];
@@ -2021,7 +2166,12 @@ export class Enemies {
 
     if (wallDist < dist - 0.4) {
       this.world.spawnTracer(_muzzlePos, worldHits[0].point);
-      this.world.spawnSparks(worldHits[0].point, _toPlayer.clone().negate(), 4);
+      this.world.spawnSparks(
+        worldHits[0].point,
+        _toPlayer.clone().negate(),
+        4,
+        classifyImpactSurface(worldHits[0].object),
+      );
       return;
     }
 

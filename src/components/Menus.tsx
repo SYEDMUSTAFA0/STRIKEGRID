@@ -13,6 +13,7 @@ import { FriendsLobby } from './FriendsLobby';
 import type { FriendsLobbyProps } from './FriendsLobby';
 import { AuthModal } from './AuthModal';
 import { ProfilePanel } from './ProfilePanel';
+import { CharacterSelect } from './CharacterSelect';
 import { avatarPreset, defaultProfileDetails, type ProfileDetails } from '../game/userProfile';
 import type { BackendKind, PlayerProfile, RegistrationDetails } from '../game/auth';
 import type {
@@ -56,6 +57,11 @@ interface MenusProps {
   onMpDeploy: () => void;
   onDeployNextLevel: () => void;
   onReplayLevel: () => void;
+  charSelectOpen: boolean;
+  selectedCharacterId: string;
+  onOpenCharacterSelect: () => void;
+  onCloseCharacterSelect: () => void;
+  onSelectCharacter: (id: string) => void;
 }
 
 const MAP_ORDER: MapId[] = [
@@ -119,7 +125,7 @@ function StatBar({ label, value, max, display }: { label: string; value: number;
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.24em] text-stone-300">
+    <div className="flex items-center gap-2 text-[11px] sm:text-[10px] font-semibold uppercase tracking-[0.22em] sm:tracking-[0.24em] text-stone-300">
       <span className="w-1 h-3.5 rounded-full bg-gradient-to-b from-amber-400 to-amber-600" />
       {children}
     </div>
@@ -158,6 +164,11 @@ export function Menus({
   onMpDeploy,
   onDeployNextLevel,
   onReplayLevel,
+  charSelectOpen,
+  selectedCharacterId,
+  onOpenCharacterSelect,
+  onCloseCharacterSelect,
+  onSelectCharacter,
 }: MenusProps) {
   const inMultiplayer = settings.mode === 'multi';
   const isActive = profile.status !== 'inactive';
@@ -207,11 +218,13 @@ export function Menus({
           <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar flex tac-fade-up">
           {/* Deployment console panel */}
           <div className="relative w-full max-w-[560px] m-auto bg-[#0d1117]/95 backdrop-blur-md rounded-lg border border-stone-700/60 border-t-stone-600/80 p-4 sm:p-6 shadow-[0_24px_70px_rgba(0,0,0,0.65),0_0_50px_rgba(245,158,11,0.05)] pointer-events-auto">
+            {/* Top hairline accent */}
+            <div className="absolute top-0 left-6 right-6 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent" />
 
             {/* Header lockup + live status cluster */}
-            <div className="flex items-start justify-between gap-4 mb-5">
-              <div className="flex items-center gap-3.5">
-                <svg viewBox="0 0 48 48" className="w-12 h-12 shrink-0 drop-shadow-[0_0_14px_rgba(245,158,11,0.4)]" aria-hidden="true">
+            <div className="flex items-start justify-between gap-4 mb-4 sm:mb-5">
+              <div className="flex items-center gap-3 sm:gap-3.5">
+                <svg viewBox="0 0 48 48" className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 drop-shadow-[0_0_14px_rgba(245,158,11,0.4)]" aria-hidden="true">
                   <polygon
                     points="24,3 44,14 44,34 24,45 4,34 4,14"
                     fill="#161c26"
@@ -242,6 +255,15 @@ export function Menus({
                 <span>Engine v2.4 · WebGL</span>
                 <span className="text-amber-500/80">{activeMap.name.toUpperCase()}</span>
               </div>
+            </div>
+
+            {/* Mobile status ticker */}
+            <div className="sm:hidden -mt-2 mb-4 flex items-center justify-between rounded-md border border-stone-800/70 bg-[#0b0f16]/80 px-3 py-1.5 text-[9px] tracking-[0.18em] uppercase text-stone-500">
+              <span className="flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 tac-blink" />
+                Sim Online
+              </span>
+              <span className="text-amber-500/80">{activeMap.name.toUpperCase()}</span>
             </div>
 
             {/* Operator card + access */}
@@ -327,6 +349,14 @@ export function Menus({
                 >
                   Operator Profile
                 </button>
+                <button
+                  type="button"
+                  data-character="open"
+                  onClick={onOpenCharacterSelect}
+                  className="flex-1 py-2 rounded-md bg-gradient-to-b from-[#1c2534] to-[#161d29] hover:from-[#232f42] hover:to-[#1a2230] border border-stone-700/70 text-stone-200 text-[10px] font-medium tracking-[0.16em] uppercase cursor-pointer transition-all"
+                >
+                  Character
+                </button>
                 {profile.method !== 'guest' && (
                   <button
                     type="button"
@@ -362,6 +392,12 @@ export function Menus({
               onSave={onSaveProfile}
               onToggleStatus={onToggleStatus}
             />
+            <CharacterSelect
+              open={charSelectOpen}
+              selectedId={selectedCharacterId}
+              onSelect={onSelectCharacter}
+              onClose={onCloseCharacterSelect}
+            />
 
             {/* Mission brief strip */}
             <div className="mb-5 border-t border-stone-800/70 pt-4">
@@ -374,16 +410,16 @@ export function Menus({
               <p className="text-[11px] leading-relaxed text-stone-300/90 mb-2.5">
                 {MAP_BRIEFS[settings.mapId]}
               </p>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {MISSION_ZONES.map((z) => (
                   <div
                     key={z.code}
-                    className="rounded-md border border-stone-800/70 bg-[#11161f]/70 px-1.5 py-1.5 text-center"
+                    className="flex items-center justify-between gap-2 sm:block sm:text-center rounded-md border border-stone-800/70 bg-[#11161f]/70 px-2 py-1.5 sm:px-1.5 sm:py-1.5"
                   >
-                    <div className="text-[8.5px] tracking-[0.14em] uppercase" style={{ color: z.accent }}>
+                    <div className="text-[9px] sm:text-[8.5px] tracking-[0.14em] uppercase font-bold" style={{ color: z.accent }}>
                       {z.code}
                     </div>
-                    <div className="text-[8px] tracking-[0.12em] uppercase text-stone-500 truncate">
+                    <div className="text-[8.5px] sm:text-[8px] tracking-[0.1em] sm:tracking-[0.12em] uppercase text-stone-500 truncate">
                       {z.name}
                     </div>
                   </div>
@@ -404,7 +440,7 @@ export function Menus({
                       type="button"
                       data-map-id={id}
                       onClick={() => onUpdateSettings({ mapId: id })}
-                      className={`group text-left px-2.5 py-2.5 rounded-md border transition-all duration-200 cursor-pointer ${
+                      className={`group text-left px-3 py-3 sm:px-2.5 sm:py-2.5 rounded-md border transition-all duration-200 cursor-pointer ${
                         selected
                           ? 'bg-gradient-to-b from-[#1e2839] to-[#161d2b] border-amber-500/80 text-stone-100 shadow-[0_0_18px_rgba(245,158,11,0.15)]'
                           : 'bg-[#11161f]/70 border-stone-800/80 text-stone-400 hover:border-stone-600 hover:text-stone-200 hover:bg-[#151b26]'
@@ -417,10 +453,10 @@ export function Menus({
                           boxShadow: selected ? `0 0 8px ${m.badgeColor}` : 'none',
                         }}
                       />
-                      <div className="text-[10.5px] font-bold tracking-wide uppercase leading-tight whitespace-nowrap">
+                      <div className="text-[11px] sm:text-[10.5px] font-bold tracking-wide uppercase leading-tight whitespace-nowrap">
                         {m.name}
                       </div>
-                      <div className="text-[9.5px] tracking-widest uppercase text-stone-400 mt-0.5 whitespace-nowrap">
+                      <div className="text-[10px] sm:text-[9.5px] tracking-widest uppercase text-stone-400 mt-0.5 whitespace-nowrap">
                         {m.subtitle}
                       </div>
                     </button>
@@ -437,7 +473,7 @@ export function Menus({
                   {getLevelConfig(hud.levelInfo.level).label} · LV {hud.levelInfo.level}
                 </span>
               </div>
-              <div className="grid grid-cols-8 gap-1 mt-2">
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5 sm:gap-1 mt-2">
                 {Array.from({ length: MAX_LEVEL }, (_, i) => i + 1).map((lv) => {
                   const cfg = getLevelConfig(lv);
                   const selected = settings.level === lv;
@@ -456,7 +492,7 @@ export function Menus({
                       data-level={lv}
                       onClick={() => onUpdateSettings({ level: lv })}
                       title={`${cfg.label} — LV ${lv}`}
-                      className={`py-2 rounded-md border text-[10px] font-bold tracking-wider cursor-pointer transition-all duration-150 ${
+                      className={`py-2.5 sm:py-2 rounded-md border text-[12px] sm:text-[10px] font-bold tracking-wider cursor-pointer transition-all duration-150 ${
                         selected
                           ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950 border-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
                           : 'bg-[#11161f]/70 border-stone-800/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
@@ -483,7 +519,7 @@ export function Menus({
                   type="button"
                   data-mode="solo"
                   onClick={() => onUpdateSettings({ mode: 'solo' })}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-[10.5px] font-semibold tracking-[0.18em] uppercase rounded cursor-pointer transition-all duration-200 ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 sm:py-2 text-[11px] sm:text-[10.5px] font-semibold tracking-[0.16em] sm:tracking-[0.18em] uppercase rounded cursor-pointer transition-all duration-200 ${
                     !inMultiplayer
                       ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950 shadow-[0_0_14px_rgba(245,158,11,0.3)]'
                       : 'text-stone-400 hover:text-stone-200 hover:bg-white/5'
@@ -495,7 +531,7 @@ export function Menus({
                   type="button"
                   data-mode="multi"
                   onClick={() => onUpdateSettings({ mode: 'multi' })}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-[10.5px] font-semibold tracking-[0.18em] uppercase rounded cursor-pointer transition-all duration-200 ${
+                  className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 sm:py-2 text-[11px] sm:text-[10.5px] font-semibold tracking-[0.16em] sm:tracking-[0.18em] uppercase rounded cursor-pointer transition-all duration-200 ${
                     inMultiplayer
                       ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950 shadow-[0_0_14px_rgba(245,158,11,0.3)]'
                       : 'text-stone-400 hover:text-stone-200 hover:bg-white/5'
@@ -515,9 +551,9 @@ export function Menus({
 
             {/* Arsenal finish + live weapon spec sheet */}
             <div className="mb-5 border-t border-stone-800/70 pt-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <SectionLabel>Arsenal Finish</SectionLabel>
-                <div className="flex flex-wrap justify-end rounded-md border border-stone-800/80 bg-[#0d1117]/80 p-0.5 max-w-[300px]">
+                <div className="flex sm:flex-wrap overflow-x-auto no-scrollbar sm:overflow-visible rounded-md border border-stone-800/80 bg-[#0d1117]/80 p-0.5 w-full sm:w-auto">
                   {PREVIEW_WEAPONS.map((w) => {
                     const active = previewWeapon === w.id;
                     return (
@@ -526,7 +562,7 @@ export function Menus({
                         type="button"
                         data-preview-weapon={w.id}
                         onClick={() => onSelectPreviewWeapon(w.id)}
-                        className={`px-2 py-1 rounded text-[9.5px] font-semibold tracking-wider uppercase cursor-pointer transition-all duration-150 ${
+                        className={`shrink-0 whitespace-nowrap px-3 sm:px-2 py-1.5 sm:py-1 rounded text-[10px] sm:text-[9.5px] font-semibold tracking-wider uppercase cursor-pointer transition-all duration-150 ${
                           active
                             ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950 shadow-[0_0_10px_rgba(245,158,11,0.3)]'
                             : 'text-stone-400 hover:text-stone-200 hover:bg-white/5'
@@ -548,7 +584,7 @@ export function Menus({
                       type="button"
                       data-skin-id={id}
                       onClick={() => onUpdateSettings({ weaponSkin: id })}
-                      className={`flex items-center gap-2.5 px-3 py-2 rounded-md border text-left transition-all duration-150 cursor-pointer ${
+                      className={`flex items-center gap-2.5 px-3 py-2.5 sm:py-2 rounded-md border text-left transition-all duration-150 cursor-pointer ${
                         selected
                           ? 'bg-gradient-to-b from-[#1e2839] to-[#161d2b] border-amber-500/80 text-stone-100 shadow-[0_0_14px_rgba(245,158,11,0.12)]'
                           : 'bg-[#11161f]/70 border-stone-800/80 text-stone-400 hover:border-stone-600 hover:text-stone-200 hover:bg-[#151b26]'
@@ -558,7 +594,7 @@ export function Menus({
                         <span className="w-1/2 h-full" style={{ backgroundColor: s.swatchPrimary }} />
                         <span className="w-1/2 h-full" style={{ backgroundColor: s.swatchAccent }} />
                       </span>
-                      <span className="text-[11px] tracking-wider uppercase truncate">{s.name}</span>
+                      <span className="text-[12px] sm:text-[11px] tracking-wider uppercase truncate">{s.name}</span>
                     </button>
                   );
                 })}
@@ -611,7 +647,7 @@ export function Menus({
               type="button"
               data-start="true"
               onClick={inMultiplayer ? onMpDeploy : onDeploy}
-              className="group relative w-full py-4 px-6 rounded-md bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:from-amber-600 active:to-amber-700 text-stone-950 font-black tracking-[0.28em] uppercase text-sm transition-all duration-200 cursor-pointer overflow-hidden shadow-[0_8px_30px_rgba(245,158,11,0.3)] hover:shadow-[0_8px_40px_rgba(245,158,11,0.45)]"
+              className="group relative w-full py-3.5 sm:py-4 px-6 rounded-md bg-gradient-to-b from-amber-400 to-amber-600 hover:from-amber-300 hover:to-amber-500 active:from-amber-600 active:to-amber-700 text-stone-950 font-black tracking-[0.28em] uppercase text-sm transition-all duration-200 cursor-pointer overflow-hidden shadow-[0_8px_30px_rgba(245,158,11,0.3)] hover:shadow-[0_8px_40px_rgba(245,158,11,0.45)]"
             >
               <span className="absolute inset-y-0 left-0 w-0 bg-white/25 transition-all duration-300 group-hover:w-full" />
               <span className="relative flex items-center justify-center gap-2.5">
@@ -654,7 +690,7 @@ export function Menus({
                       key={q}
                       type="button"
                       onClick={() => onUpdateSettings({ quality: q })}
-                      className={`px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider rounded cursor-pointer transition-all duration-150 ${
+                      className={`px-4 sm:px-3.5 py-2 sm:py-1.5 text-[11px] font-semibold uppercase tracking-wider rounded cursor-pointer transition-all duration-150 ${
                         settings.quality === q
                           ? 'bg-gradient-to-b from-amber-400 to-amber-600 text-stone-950 shadow-[0_0_10px_rgba(245,158,11,0.3)]'
                           : 'text-stone-400 hover:text-stone-200 hover:bg-white/5'
@@ -671,7 +707,7 @@ export function Menus({
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ muted: !settings.muted })}
-                  className={`px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider rounded-md border cursor-pointer transition-all duration-150 ${
+                  className={`px-4 sm:px-3.5 py-2 sm:py-1.5 text-[11px] font-semibold uppercase tracking-wider rounded-md border cursor-pointer transition-all duration-150 ${
                     settings.muted
                       ? 'border-red-900/60 bg-red-950/40 text-red-300 hover:bg-red-950/60'
                       : 'border-stone-700/70 bg-[#141923] hover:bg-[#1c2331] text-stone-200'
@@ -684,14 +720,20 @@ export function Menus({
           </div>
           </div>
 
-          {/* Grouped control reference */}
-          <div className="mt-4 shrink-0 flex flex-wrap justify-center gap-x-4 sm:gap-x-6 gap-y-1.5 rounded-md border border-stone-800/60 bg-[#0b0f16]/70 backdrop-blur-sm px-3 sm:px-5 py-2.5 text-[9px] sm:text-[10px] tracking-[0.14em] text-stone-400 uppercase pointer-events-none tac-fade-up" style={{ animationDelay: '0.15s' }}>
+          {/* Grouped control reference — keyboard on desktop, touch on mobile */}
+          <div className="mt-4 shrink-0 hidden sm:flex flex-wrap justify-center gap-x-4 sm:gap-x-6 gap-y-1.5 rounded-md border border-stone-800/60 bg-[#0b0f16]/70 backdrop-blur-sm px-3 sm:px-5 py-2.5 text-[9px] sm:text-[10px] tracking-[0.14em] text-stone-400 uppercase pointer-events-none tac-fade-up" style={{ animationDelay: '0.15s' }}>
             <span><b className="text-stone-200">Move</b> WASD · Shift Sprint · C Slide</span>
             <span><b className="text-stone-200">Combat</b> LMB Fire · RMB ADS · R Reload</span>
             <span><b className="text-stone-200">Ordnance</b> V Knife · G Frag</span>
             <span><b className="text-stone-200">Weapons</b> 1-8 / Wheel</span>
             <span><b className="text-stone-200">Vehicle</b> E Enter/Exit · WASD Drive · Space Brake</span>
             <span><b className="text-stone-200">System</b> Esc Menu · M Mute</span>
+          </div>
+          <div className="mt-4 shrink-0 sm:hidden flex flex-wrap justify-center gap-x-4 gap-y-1.5 rounded-md border border-stone-800/60 bg-[#0b0f16]/70 backdrop-blur-sm px-3 py-2.5 text-[9px] tracking-[0.14em] text-stone-400 uppercase pointer-events-none tac-fade-up" style={{ animationDelay: '0.15s' }}>
+            <span><b className="text-stone-200">Move</b> Left Stick</span>
+            <span><b className="text-stone-200">Aim/Fire</b> Right Side</span>
+            <span><b className="text-stone-200">Actions</b> On-screen Buttons</span>
+            <span><b className="text-stone-200">Menu</b> Top-Right</span>
           </div>
         </div>
       </div>

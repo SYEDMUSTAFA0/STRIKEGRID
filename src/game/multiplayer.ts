@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import type { MatchModeId, DifficultyTierId, SquadSide, WeaponSkinId } from './types';
+import { BIP01_NODE_MAP, getCharacter, spawnCharacterModel } from './characters';
+import {
+  findNamedDescendant,
+  loadOptionalModel,
+  modelPaths,
+  retargetAnimationClip,
+} from './modelAssets';
 
 /**
  * Lightweight browser multiplayer layer.
@@ -34,6 +41,8 @@ export interface MpPose {
   dead?: boolean;
   moving?: boolean;
   ads?: boolean;
+  /** Selected character id (see characters.ts) for remote avatar rendering. */
+  model?: string;
 }
 
 export interface MpMatchConfig {
@@ -593,6 +602,44 @@ function makeNameSprite(nickname: string, colorCss: string): THREE.Sprite {
   return sprite;
 }
 
+/**
+ * Shared animation donor for remote GLB avatars. soldier_anims.glb carries the
+ * vinish 17-bone clips; every character rig in characters.ts is a 3ds Max
+ * Biped ("Bip01 ..." joints), so clips are retargeted once and reused.
+ */
+interface RemoteClipSet {
+  /** Clips retargeted onto 3ds Max Biped ("Bip01 ...") joint names. */
+  bip: THREE.AnimationClip[];
+  /** Original vinish 17-bone clips, for rigs that already use those names. */
+  raw: THREE.AnimationClip[];
+}
+
+let remoteClipPromise: Promise<RemoteClipSet | null> | null = null;
+
+function loadRemoteAnimClips(): Promise<RemoteClipSet | null> {
+  if (!remoteClipPromise) {
+    remoteClipPromise = loadOptionalModel(modelPaths('soldier_anims.glb')).then((m) => {
+      const clips = (m?.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
+      if (clips.length === 0) return null;
+      return {
+        raw: clips,
+        bip: clips.map((c) => retargetAnimationClip(c, BIP01_NODE_MAP)),
+      };
+    });
+  }
+  return remoteClipPromise;
+}
+
+const AVATAR_ACTIONS: Array<[string, RegExp]> = [
+  ['idle', /^idle$/i],
+  ['walk', /walk/i],
+  ['run', /run|sprint/i],
+  ['shoot', /shoot|ranged_shooting|firing/i],
+  ['hit', /hit/i],
+  ['death', /^(death_[ab])(?!_pose)|^die/i],
+  ['jump', /jump/i],
+];
+
 function cssForHex(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
@@ -606,6 +653,17 @@ export class RemoteOperators {
       sprite?: THREE.Sprite;
       dead: boolean;
       side?: SquadSide;
+      bodyMesh?: THREE.Mesh;
+      headMesh?: THREE.Mesh;
+      glbModel?: string;
+      glbPending?: boolean;
+      glbObj?: THREE.Object3D;
+      glbMixer?: THREE.AnimationMixer | null;
+      glbActions?: Map<string, THREE.AnimationAction> | null;
+      glbAction?: string | null;
+      moving?: boolean;
+      deadPose?: boolean;
+      shootTimer?: number;
     }
   >();
   private readonly scene: THREE.Scene;
@@ -623,6 +681,7 @@ export class RemoteOperators {
     }
     for (const [id, rig] of this.rigs) {
       if (!wanted.has(id)) {
+        rig.glbMixer?.stopAllAction();
         this.scene.remove(rig.group);
         for (const m of rig.mats) m.dispose();
         const spr = rig.group.children.find((c) => c instanceof THREE.Sprite) as
@@ -659,14 +718,24 @@ export class RemoteOperators {
         const head = new THREE.Mesh(_remoteGeoHead, darkMat);
         head.position.y = 1.72;
         group.add(body, head);
+        const rig: (typeof this.rigs extends Map<string, infer R> ? R : never) = {
+          group,
+          mats: [bodyMat, darkMat],
+          sprite: undefined,
+          dead: false,
+          side: entry.side,
+          bodyMesh: body,
+          headMesh: head,
+        };
         let sprite: THREE.Sprite | undefined;
         if (entry.nickname) {
           const tag = entry.side ? TEAM_TAGS[entry.side] : '';
           sprite = makeNameSprite(`${tag}${entry.nickname}`, cssForHex(color));
           group.add(sprite);
         }
+        rig.sprite = sprite;
         this.scene.add(group);
-        this.rigs.set(id, { group, mats: [bodyMat, darkMat], sprite, dead: false, side: entry.side });
+        this.rigs.set(id, rig);
       } else {
         // Squad reassignment mid-lobby: recolor rig + rebuild name tag.
         if (entry.side !== existing.side) {
@@ -703,17 +772,179 @@ export class RemoteOperators {
     if (!rig) return;
     rig.group.position.set(pose.x, pose.y, pose.z);
     rig.group.rotation.y = pose.yaw;
-    const dead = Boolean(pose.dead || pose.hp <= 0);
+    rig.moving = Boolean(pose.moving);
+    rig.deadPose = Boolean(pose.dead || pose.hp <= 0);
+    this.ensureGlbAvatar(rig, pose.model);
+    const dead = rig.deadPose;
     if (dead !== rig.dead) {
       rig.dead = dead;
-      // Tip the rig over when eliminated; restore when revived.
-      rig.group.rotation.x = dead ? -Math.PI / 2 : 0;
-      rig.group.position.y = dead ? pose.y + 0.25 : pose.y;
+      // Tip the procedural capsule over when eliminated; GLB avatars play
+      // their own death clip instead, so only the fallback rig rotates.
+      if (!rig.glbObj) {
+        rig.group.rotation.x = dead ? -Math.PI / 2 : 0;
+        rig.group.position.y = dead ? pose.y + 0.25 : pose.y;
+      }
+    }
+  }
+
+  /** Lazily attaches the peer's selected character GLB; capsule stays as fallback. */
+  private ensureGlbAvatar(
+    rig: {
+      group: THREE.Group;
+      bodyMesh?: THREE.Mesh;
+      headMesh?: THREE.Mesh;
+      glbModel?: string;
+      glbPending?: boolean;
+      glbObj?: THREE.Object3D;
+      glbMixer?: THREE.AnimationMixer | null;
+      glbActions?: Map<string, THREE.AnimationAction> | null;
+      glbAction?: string | null;
+      moving?: boolean;
+      deadPose?: boolean;
+      shootTimer?: number;
+    },
+    modelId?: string,
+  ): void {
+    const want = modelId && modelId !== 'proc' ? modelId : null;
+    if (want === (rig.glbModel ?? null) || rig.glbPending) return;
+    if (rig.glbObj) {
+      rig.glbMixer?.stopAllAction();
+      rig.group.remove(rig.glbObj);
+      rig.glbObj = undefined;
+      rig.glbMixer = null;
+      rig.glbActions = null;
+      rig.glbAction = null;
+      rig.shootTimer = 0;
+    }
+    rig.glbModel = want ?? undefined;
+    if (!want) {
+      if (rig.bodyMesh) rig.bodyMesh.visible = true;
+      if (rig.headMesh) rig.headMesh.visible = true;
+      if (rig.glbMixer) {
+        rig.glbMixer.stopAllAction();
+        rig.glbMixer = null;
+        rig.glbActions = null;
+        rig.glbAction = null;
+      }
+      return;
+    }
+    rig.glbPending = true;
+    void spawnCharacterModel(getCharacter(want), 1.8).then((obj) => {
+      rig.glbPending = false;
+      if (!obj || rig.glbModel !== want) return;
+      obj.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) m.castShadow = false;
+      });
+      rig.group.add(obj);
+      rig.glbObj = obj;
+      if (rig.bodyMesh) rig.bodyMesh.visible = false;
+      if (rig.headMesh) rig.headMesh.visible = false;
+      this.setupGlbAnimation(rig, obj);
+    });
+  }
+
+  /**
+   * Builds the AnimationMixer/action map for a spawned GLB avatar. Clips come
+   * from soldier_anims.glb (retargeted onto the Bip01 skeleton); if the donor
+   * is unavailable the avatar simply holds its bind pose.
+   */
+  private setupGlbAnimation(
+    rig: {
+      glbObj?: THREE.Object3D;
+      glbMixer?: THREE.AnimationMixer | null;
+      glbActions?: Map<string, THREE.AnimationAction> | null;
+      glbAction?: string | null;
+      deadPose?: boolean;
+      moving?: boolean;
+    },
+    root: THREE.Object3D,
+  ): void {
+    if (rig.glbMixer || rig.glbObj !== root) return;
+    void loadRemoteAnimClips().then((set) => {
+      if (!set || rig.glbObj !== root || rig.glbMixer) return;
+      // Bip01 rigs need the retargeted clip set; vinish-style rigs use raw.
+      const isBip = findNamedDescendant(root, /Bip01 Pelvis/i) != null;
+      const clips = isBip ? set.bip : set.raw;
+      if (clips.length === 0) return;
+      const mixer = new THREE.AnimationMixer(root);
+      const actions = new Map<string, THREE.AnimationAction>();
+      for (const clip of clips) {
+        for (const [key, re] of AVATAR_ACTIONS) {
+          if (!actions.has(key) && re.test(clip.name)) {
+            actions.set(key, mixer.clipAction(clip));
+          }
+        }
+      }
+      const death = actions.get('death');
+      if (death) {
+        death.setLoop(THREE.LoopOnce, 1);
+        death.clampWhenFinished = true;
+      }
+      rig.glbMixer = mixer;
+      rig.glbActions = actions;
+      rig.glbAction = null;
+      const initial = rig.deadPose && actions.has('death') ? 'death' : 'idle';
+      const act = actions.get(initial);
+      if (act) {
+        act.play();
+        rig.glbAction = initial;
+      }
+    });
+  }
+
+  /** Triggers a one-shot shoot animation on a remote GLB avatar. */
+  playShot(id: string): void {
+    const rig = this.rigs.get(id);
+    if (!rig?.glbActions || rig.deadPose) return;
+    const shoot = rig.glbActions.get('shoot');
+    const current = rig.glbAction ? rig.glbActions.get(rig.glbAction) : null;
+    if (!shoot || shoot === current) return;
+    if (current) current.fadeOut(0.06);
+    shoot.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.06).play();
+    rig.shootTimer = 0.45;
+  }
+
+  /** Advances all avatar mixers — call once per rendered frame. */
+  update(dt: number): void {
+    for (const [, rig] of this.rigs) {
+      const mixer = rig.glbMixer;
+      const actions = rig.glbActions;
+      if (!mixer || !actions || actions.size === 0) continue;
+
+      if ((rig.shootTimer ?? 0) > 0) {
+        rig.shootTimer = (rig.shootTimer ?? 0) - dt;
+        if (rig.shootTimer <= 0) {
+          // Let the base locomotion action resume after the shot one-shot.
+          const baseKey = rig.deadPose ? 'death' : rig.moving ? 'run' : 'idle';
+          const base = actions.get(baseKey);
+          const shoot = actions.get('shoot');
+          if (shoot) shoot.fadeOut(0.15);
+          if (base && base !== shoot) base.reset().fadeIn(0.15).play();
+          rig.glbAction = baseKey;
+        }
+      } else {
+        let desired = 'idle';
+        if (rig.deadPose) desired = actions.has('death') ? 'death' : 'idle';
+        else if (rig.moving) desired = actions.has('run') ? 'run' : actions.has('walk') ? 'walk' : 'idle';
+        if (desired !== rig.glbAction) {
+          const prev = rig.glbAction ? actions.get(rig.glbAction) : null;
+          const next =
+            actions.get(desired) ?? actions.get('idle') ?? actions.values().next().value;
+          if (next && next !== prev) {
+            next.reset().fadeIn(0.18).play();
+            if (prev) prev.fadeOut(0.18);
+            rig.glbAction = desired;
+          }
+        }
+      }
+      mixer.update(dt);
     }
   }
 
   dispose(): void {
     for (const [, rig] of this.rigs) {
+      rig.glbMixer?.stopAllAction();
       this.scene.remove(rig.group);
       for (const m of rig.mats) m.dispose();
       const spr = rig.group.children.find((c) => c instanceof THREE.Sprite) as

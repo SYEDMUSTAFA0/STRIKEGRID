@@ -3,6 +3,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
   ENEMY_SPECS,
   MAP_LIGHTING_PROFILES,
@@ -24,6 +26,8 @@ import { Weapons } from './Weapons';
 import { Enemies } from './Enemies';
 import { VehicleController } from './Vehicle';
 import { RemoteOperators, StrikeChannel } from './multiplayer';
+import { getLoadedModelCount } from './modelAssets';
+import { getSelectedCharacterId } from './characters';
 import type { MpEvent, MpPeerInfo, MpPose } from './multiplayer';
 import type {
   GamePhase,
@@ -36,6 +40,66 @@ import type {
   ScoreEntry,
   WeaponId,
 } from './types';
+
+const CINEMATIC_GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.22 },
+    uGrain: { value: 0.012 },
+    uCA: { value: 0.0006 },
+    uSaturation: { value: 1.12 },
+    uContrast: { value: 1.06 },
+    uTint: { value: new THREE.Vector3(1.03, 1.0, 0.97) },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uGrain;
+    uniform float uCA;
+    uniform float uSaturation;
+    uniform float uContrast;
+    uniform vec3 uTint;
+    varying vec2 vUv;
+
+    void main() {
+      vec2 c = vUv - 0.5;
+      float d2 = dot(c, c);
+
+      // Radial chromatic aberration, stronger at frame edges.
+      float ca = uCA * d2 * 4.0;
+      vec3 col;
+      col.r = texture2D(tDiffuse, vUv + c * ca).r;
+      col.g = texture2D(tDiffuse, vUv).g;
+      col.b = texture2D(tDiffuse, vUv - c * ca).b;
+
+      // Saturation + contrast grade.
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, uSaturation);
+      col = (col - 0.5) * uContrast + 0.5;
+      col *= uTint;
+
+      // Cinematic vignette.
+      float vig = smoothstep(0.85, 0.28, d2 * 2.4);
+      col *= mix(1.0 - uVignette, 1.0, vig);
+
+      // Animated film grain (subtle, time-varying).
+      float g = fract(sin(dot(vUv * vec2(1731.7, 991.3) + uTime * 61.7,
+        vec2(12.9898, 78.233))) * 43758.5453);
+      col += (g - 0.5) * uGrain * (0.6 + 0.4 * sin(uTime * 13.7));
+
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }
+  `,
+};
 
 function detectSoftwareGl(): boolean {
   try {
@@ -59,6 +123,7 @@ export class Engine {
   private readonly camera: THREE.PerspectiveCamera;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private gradePass: ShaderPass | null = null;
   private environmentTexture: THREE.Texture | null = null;
 
   private readonly sound: SoundEngine;
@@ -117,6 +182,13 @@ export class Engine {
   private frameId = 0;
   private isDisposed = false;
   private lastTimestamp = 0;
+  private perfFps = 0;
+  private perfFpsMin = 0;
+  private lastPerfUi = -1;
+  private perfOverlay: HTMLDivElement | null = null;
+  private perfEnabled = false;
+  private perfMeshCount = 0;
+  private perfShadowCount = 0;
   private elapsed = 0;
   private hudEmitAccum = 0;
   private basePixelRatio = 1;
@@ -153,6 +225,7 @@ export class Engine {
     this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.setSize(width, height);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.info.autoReset = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -177,6 +250,10 @@ export class Engine {
       );
       this.bloomPass.enabled = this.settings.quality !== 'medium';
       this.composer.addPass(this.bloomPass);
+      // Cinematic grade (vignette / grain / CA / color) then output encode.
+      this.gradePass = new ShaderPass(CINEMATIC_GRADE_SHADER);
+      this.composer.addPass(this.gradePass);
+      this.composer.addPass(new OutputPass());
     }
 
     this.sound = new SoundEngine();
@@ -226,7 +303,55 @@ export class Engine {
     window.addEventListener('resize', this.handleResizeBound);
 
     this.lastTimestamp = performance.now();
+    window.addEventListener('keydown', this.handlePerfKey);
     this.scheduleNextFrame();
+  }
+
+  private handlePerfKey = (e: KeyboardEvent): void => {
+    if (e.code !== 'F3') return;
+    e.preventDefault();
+    this.perfEnabled = !this.perfEnabled;
+    if (this.perfEnabled && !this.perfOverlay) {
+      this.perfOverlay = document.createElement('div');
+      this.perfOverlay.style.cssText =
+        'position:fixed;top:8px;left:8px;z-index:9999;padding:6px 10px;' +
+        'font:12px/1.5 monospace;color:#9fe8a9;background:rgba(0,0,0,0.65);' +
+        'border:1px solid #2f4a35;border-radius:4px;pointer-events:none;white-space:pre;';
+      document.body.appendChild(this.perfOverlay);
+    }
+    if (this.perfOverlay) this.perfOverlay.style.display = this.perfEnabled ? 'block' : 'none';
+  };
+
+  private updatePerfOverlay(rawDt: number): void {
+    if (rawDt > 0.0001) {
+      const fps = 1 / rawDt;
+      this.perfFps = this.perfFps === 0 ? fps : this.perfFps * 0.9 + fps * 0.1;
+      this.perfFpsMin = this.perfFpsMin === 0 ? fps : Math.min(this.perfFpsMin, fps);
+    }
+    if (!this.perfEnabled || !this.perfOverlay || this.elapsed - this.lastPerfUi < 0.25) return;
+    this.lastPerfUi = this.elapsed;
+    // Scene census (throttled to 4 Hz — traverse is too hot for per-frame).
+    let meshes = 0;
+    let shadowCasters = 0;
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        meshes++;
+        if (m.castShadow) shadowCasters++;
+      }
+    });
+    this.perfMeshCount = meshes;
+    this.perfShadowCount = shadowCasters;
+    const info = this.renderer.info.render;
+    const mem = this.renderer.info.memory;
+    this.perfOverlay.textContent =
+      `${this.perfFps.toFixed(0)} fps (min ${this.perfFpsMin.toFixed(0)})  |  ${(rawDt * 1000).toFixed(1)} ms  |  ` +
+      `map ${this.settings.mapId}  |  phase ${this.phase}\n` +
+      `${info.calls} draws  |  ${(info.triangles / 1000).toFixed(1)}k tris  |  ` +
+      `${mem.geometries} geo  |  ${mem.textures} tex  |  ${meshes} meshes (${shadowCasters} shadow)\n` +
+      `enemies ${this.enemies.getAliveCount()}  |  mixers ${this.enemies.getExtMixerCount()}  |  ` +
+      `glb ${getLoadedModelCount()}  |  res ${(this.renderer.getPixelRatio() * (this.container.clientWidth || 1)).toFixed(0)}px`;
+    this.perfOverlay.style.whiteSpace = 'pre';
   }
 
   private handleResizeBound = () => this.handleResize();
@@ -506,11 +631,16 @@ export class Engine {
       this.enemies.update(dt, this.player, false, () => {});
     }
 
+    if (this.gradePass) {
+      this.gradePass.material.uniforms.uTime.value = this.elapsed;
+    }
+    this.renderer.info.reset();
     if (this.composer && !this.isSoftwareGl) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.updatePerfOverlay(rawDt);
 
     this.adaptResolution(rawDt);
     this.scheduleNextFrame();
@@ -966,6 +1096,7 @@ export class Engine {
           dead: this.player.health <= 0 || this.isDefeatPending,
           moving: horizSpeed > 0.8,
           ads: this.player.isAds,
+          model: getSelectedCharacterId(),
         };
         this.mpChannel.broadcastPose(pose);
       }
@@ -997,6 +1128,7 @@ export class Engine {
             ads: false,
           });
         }
+        this.remoteOps?.update(rawDt);
       }
     }
 
@@ -1170,8 +1302,9 @@ export class Engine {
         this.mpDownNotified.clear();
         this.emitHudSnapshot();
       }),
-      channel.onEvent((_id, _event) => {
-        // Remote combat events are visual-only for now; poses carry the state.
+      channel.onEvent((id, event) => {
+        // Fire the remote avatar's shoot animation on relayed gunfire.
+        if (event.k === 'shot' && id) this.remoteOps?.playShot(id);
       }),
     );
     this.emitHudSnapshot();
@@ -1369,6 +1502,8 @@ export class Engine {
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
     window.removeEventListener('resize', this.handleResizeBound);
+    window.removeEventListener('keydown', this.handlePerfKey);
+    this.perfOverlay?.remove();
 
     this.enemies.dispose();
     this.weapons.dispose();

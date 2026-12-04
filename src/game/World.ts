@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ProceduralTextureLibrary } from './textures';
+import { ProceduralTextureLibrary, createPolyHavenSet } from './textures';
+import { loadOptionalModel, modelPaths, normalizeModelHeight } from './modelAssets';
 import {
   FRAG_GRENADE_SPEC,
   RADIATION_ZONES,
@@ -140,6 +141,64 @@ const _scale = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _dir = new THREE.Vector3();
 const _mid = new THREE.Vector3();
+const _tint = new THREE.Color();
+
+/**
+ * Maps a raycast-hit object's material to an impact-spark tint:
+ * hot white-yellow for bare metal, tan dust for soil/asphalt,
+ * pale gray for concrete, default orange otherwise.
+ */
+export function classifyImpactSurface(object: THREE.Object3D): number {
+  const mesh = object as THREE.Mesh;
+  const raw = mesh.material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
+  const mat = Array.isArray(raw) ? raw[0] : raw;
+  if (mat && typeof mat.metalness === 'number') {
+    if (mat.metalness > 0.5) return 0xffe9a8;
+    const lum = mat.color ? mat.color.r * 0.3 + mat.color.g * 0.59 + mat.color.b * 0.11 : 0.5;
+    if (mat.roughness > 0.85 && lum < 0.35) return 0x8a6f4d;
+    if (mat.roughness > 0.8) return 0xb5afa2;
+  }
+  return 0xffb347;
+}
+
+/**
+ * Recolor-variant pools for the downloaded vehicle GLBs (vechicle-models/).
+ * The "-custom-N" files are texture recolors of the same mesh — picking one
+ * per placement slot gives visible variety without new geometry.
+ */
+const VEHICLE_VARIANTS: Record<string, string[]> = {
+  'car-suv.glb': [
+    'car-suv.glb', 'car-kit-suv-custom.glb', 'car-kit-suv-custom-1.glb',
+    'car-kit-suv-custom-2.glb', 'car-kit-suv-custom-3.glb', 'car-kit-suv-custom-4.glb',
+    'car-kit-suv-custom-5.glb', 'car-kit-suv-custom-6.glb', 'car-kit-suv-custom-7.glb',
+  ],
+  'car-sport.glb': [
+    'car-sport.glb', 'car-kit-sedan-sports-custom.glb', 'car-kit-sedan-sports-custom-1.glb',
+    'car-kit-sedan-sports-custom-2.glb', 'car-kit-sedan-sports-custom-3.glb',
+    'car-kit-sedan-sports-custom-4.glb', 'car-kit-sedan-sports-custom-6.glb',
+    'car-kit-sedan-sports-custom-7.glb', 'car-kit-sedan-sports-custom-8.glb',
+  ],
+  'car-race.glb': [
+    'car-race.glb', 'car-kit-race-future-custom.glb', 'car-kit-race-future-custom-1.glb',
+    'car-kit-race-future-custom-2.glb', 'car-kit-race-future-custom-3.glb',
+    'car-kit-race-future-custom-4.glb', 'car-kit-race-future-custom-5.glb',
+    'car-kit-race-future-custom-6.glb', 'car-kit-race-future-custom-7.glb',
+    'car-kit-race-future-custom-8.glb', 'car-kit-race-future-custom-9.glb',
+  ],
+  'bike-city.glb': [
+    'bike-city.glb', 'bikes-urban-bicycle-custom.glb', 'bikes-urban-bicycle-custom-1.glb',
+    'bikes-urban-bicycle-custom-2.glb', 'bikes-urban-bicycle-custom-3.glb',
+    'bikes-urban-bicycle-custom-4.glb', 'bikes-urban-bicycle-custom-5.glb',
+    'bikes-urban-bicycle-custom-6.glb',
+  ],
+  'bike-motor.glb': [
+    'bike-motor.glb', 'bikes-cyberpunk-motorbike-custom.glb', 'bikes-cyberpunk-motorbike-custom-2.glb',
+    'bikes-cyberpunk-motorbike-custom-3.glb', 'bikes-cyberpunk-motorbike-custom-4.glb',
+    'bikes-cyberpunk-motorbike-custom-5.glb', 'bikes-cyberpunk-motorbike-custom-6.glb',
+    'bikes-cyberpunk-motorbike-custom-7.glb', 'bikes-cyberpunk-motorbike-custom-8.glb',
+    'bikes-cyberpunk-motorbike-custom-9.glb', 'bikes-cyberpunk-motorbike-custom-10.glb',
+  ],
+};
 
 export class World {
   public readonly obstacles: AABB2D[] = [];
@@ -280,6 +339,7 @@ export class World {
     for (let i = 0; i < MAX_SPARKS; i++) {
       _mat4.makeScale(0, 0, 0);
       this.sparkInstanced.setMatrixAt(i, _mat4);
+      this.sparkInstanced.setColorAt(i, _tint.setHex(0xffb347));
       this.sparks.push({
         active: false,
         pos: new THREE.Vector3(),
@@ -289,6 +349,7 @@ export class World {
       });
     }
     this.sparkInstanced.instanceMatrix.needsUpdate = true;
+    if (this.sparkInstanced.instanceColor) this.sparkInstanced.instanceColor.needsUpdate = true;
     scene.add(this.sparkInstanced);
 
     // Pooled Bullet Hole Decals
@@ -533,7 +594,256 @@ export class World {
 
     this.sanitizeSpawnsAndWaypoints();
     this.buildRadiationZones();
+    this.buildGroundClutter();
+    if (mapId === 'dusk_yard') {
+      this.placeSector09Props();
+    } else {
+      this.placeSharedNature();
+    }
     this.setShadowQuality(this.shadowQuality);
+  }
+
+  /** Deterministically picks a recolor variant for vehicle dressing slots. */
+  private pickVehicleVariant(path: string, x: number, z: number): string {
+    const variants = VEHICLE_VARIANTS[path];
+    if (!variants || variants.length === 0) return path;
+    const seed = Math.abs(Math.round(x * 7 + z * 13)) % variants.length;
+    return variants[seed];
+  }
+
+  /**
+   * Sector 09 showcase pass: real GLB military vehicles, trees and a
+   * container-prop cluster placed as static environment (collision + shots
+   * work; they are set dressing, not drivable).
+   */
+  private placeSector09Props(): void {
+    // Armoured vehicles — real-world scale, parked as battlefield wrecks/cover.
+    this.placeStaticGlb('tank.glb', 16, -18, 0.6, { targetLen: 10.4 });
+    this.placeStaticGlb('apc.glb', -22, -12, -0.9, { targetLen: 8.0 });
+    this.placeStaticGlb('mrap-4x4.glb', 24, 14, 2.4, { targetLen: 7.5 });
+    this.placeStaticGlb('cargo-truck-6x6.glb', -14, 22, 0.2, { targetLen: 8.7 });
+
+    // Detailed shipping container (proz) — storage-yard cluster.
+    this.placeStaticGlb('shipping-container-proz.glb', 8, 20, 0.15, { targetLen: 6.2 });
+    this.placeStaticGlb('shipping-container-proz.glb', 12.5, 21.5, 1.75, { targetLen: 6.2 });
+    this.placeStaticGlb('shipping-container-proz.glb', 10, 25, 0.15, { targetLen: 6.2 });
+
+    // Trees — boundary/woodland belt, mixed species, non-uniform spacing.
+    const treeSpots: Array<[string, number, number, number]> = [
+      ['oak-tree.glb', -34, -30, 0.4], ['oak-tree.glb', -36, 8, 2.1], ['oak-tree.glb', 34, -34, 1.2],
+      ['birch-tree.glb', -30, 32, 0.9], ['birch-tree.glb', 30, 30, 2.6], ['birch-tree.glb', 36, 4, 1.7],
+      ['pine-tree.glb', -18, -36, 0.3], ['pine-tree.glb', 6, -38, 1.9], ['pine-tree.glb', 22, -36, 2.8],
+      ['pine-tree.glb', -38, -8, 1.1], ['pine-tree.glb', 38, -14, 0.6], ['pine-tree.glb', -8, 38, 2.2],
+      ['dead-tree.glb', 16, 34, 0.8], ['dead-tree.glb', -26, -20, 1.5], ['dead-tree.glb', 32, 18, 2.4],
+    ];
+    for (const [path, x, z, rot] of treeSpots) {
+      this.placeStaticGlb(path, x, z, rot, { targetHeight: 7 + (Math.abs(x * 7 + z * 13) % 5), collide: true, sink: 0.18 });
+    }
+
+    // Understory + battlefield dressing.
+    const dressing: Array<[string, number, number, number, number?]> = [
+      // path, x, z, rotY, targetLen/height via opts below
+      ['round-bush.glb', -28, -26, 0.5], ['round-bush.glb', 28, -22, 1.9], ['round-bush.glb', -24, 18, 2.7],
+      ['round-bush.glb', 18, 28, 0.2], ['fern.glb', -32, 14, 1.1], ['fern.glb', 26, -30, 2.3],
+      ['fern.glb', -12, -34, 0.9], ['tree-stump.glb', 4, -30, 0.4], ['tree-stump.glb', -30, 4, 1.8],
+      ['abm-TerrainWalls01_Art.glb', -18, 8, 0.35], ['abm-TerrainWalls01_Art.glb', 20, -6, 1.2],
+      // Civilian vehicles — roadside wrecks and cover (stylized Kenney, kept
+      // to peripheral positions so they don't break the realistic read).
+      ['car-suv.glb', -8, -24, 0.5], ['car-suv.glb', 14, 26, 2.9],
+      ['car-police.glb', -26, -2, 1.4], ['car-sport.glb', 30, -20, 0.1],
+      ['car-firetruck.glb', 6, -14, 1.9], ['bike-motor.glb', -16, 26, 0.7],
+      ['bike-city.glb', 22, 8, 2.2], ['car-race.glb', 24, 24, 0.4],
+      // Carbon racing bike — heavier sport model, placed as a wreck near the yard.
+      ['bikes-carbon-racing-bike.glb', -6, 30, 1.3], ['bikes-carbon-racing-bike-custom-3.glb', 18, -24, 2.6],
+      // Extra container-yard props.
+      ['shipping-container-proz.glb', 14, 24, 0.9], ['shipping-container-proz.glb', 6, 27, 2.6],
+      // Residential block — real house models (vinish.dev, CC BY 4.0).
+      ['house-family-house.glb', -30, 12, 0.4], ['house-family-house.glb', -34, 22, 1.8],
+      ['house-modern-house.glb', 30, 26, 2.6], ['house-townhouses.glb', 33, 6, 0.1],
+      ['house-container-home.glb', 16, 32, 1.2],
+      // Street furniture / military dressing (vinish.dev street props, CC BY 4.0).
+      ['street-road-barrier.glb', -6, -20, 0.2], ['street-road-barrier.glb', 12, -16, 1.4],
+      ['street-utility-pole.glb', -20, -18, 0.3], ['street-utility-pole.glb', 26, 18, 2.0],
+      ['street-billboard.glb', -14, 30, 0.9], ['street-dumpster.glb', 20, -28, 1.1],
+    ];
+    for (const [path, x, z, rot] of dressing) {
+      const resolved = this.pickVehicleVariant(path, x, z);
+      const isVehicle =
+        resolved.startsWith('car-') ||
+        resolved.startsWith('bike-') ||
+        resolved.startsWith('bikes-');
+      const isTree = resolved.includes('tree') || resolved.includes('bush') || resolved.includes('fern') || resolved.includes('stump');
+      const isContainer = resolved.includes('container') && !resolved.includes('house');
+      const isWall = resolved.includes('TerrainWalls');
+      const isHouse = resolved.startsWith('house-');
+      const isPole = resolved.includes('utility-pole');
+      const isBillboard = resolved.includes('billboard');
+      const isStreet = resolved.startsWith('street-');
+      this.placeStaticGlb(resolved, x, z, rot, {
+        targetLen: isVehicle ? 4.6 : isHouse ? 13 : isContainer ? 6.2 : isWall ? 8 : isTree ? undefined : isStreet ? 3 : 2.2,
+        targetHeight: isTree ? 1.6 : isPole ? 9 : isBillboard ? 5 : undefined,
+        collide: true,
+      });
+    }
+  }
+
+  /** Lighter nature pass for the other five maps: perimeter tree belts. */
+  private placeSharedNature(): void {
+    const belt: Array<[string, number, number]> = [
+      ['pine-tree.glb', -36, -20], ['pine-tree.glb', 36, -24], ['pine-tree.glb', -38, 10],
+      ['oak-tree.glb', 38, 14], ['oak-tree.glb', -34, 30], ['birch-tree.glb', 34, 32],
+      ['dead-tree.glb', -20, -38], ['pine-tree.glb', 18, 38], ['round-bush.glb', -30, -34],
+      ['round-bush.glb', 30, -36], ['fern.glb', -36, 22], ['fern.glb', 36, 24],
+    ];
+    for (const [path, x, z] of belt) {
+      this.placeStaticGlb(path, x, z, (x * 13 + z * 7) % 3, {
+        targetHeight: path.includes('bush') || path.includes('fern') ? 1.4 : 8,
+        collide: path.includes('tree'),
+        sink: path.includes('tree') ? 0.18 : 0.05,
+      });
+    }
+  }
+
+  /**
+   * Scatters instanced ground debris (rocks / shrapnel / metal plates) across
+   * the arena — cheap environmental detail that sells scale and weathering.
+   * Rejection-sampled against obstacles and placed on the real floor height
+   * (including ramps) so nothing floats or blocks spawns.
+   */
+  private buildGroundClutter(): void {
+    const palettes: Record<MapId, number[]> = {
+      dusk_yard: [0x4b4238, 0x5d5347, 0x39342e, 0x6b5a48],
+      arctic_outpost: [0x8f9aa8, 0x7c8794, 0xa7b2bf, 0x6e7a88],
+      desert_compound: [0xa3805a, 0x8d744e, 0xb59a6d, 0x96714c],
+      neon_docks: [0x2f353d, 0x3b434d, 0x46505c, 0x272c33],
+      highland_ridge: [0x6a6257, 0x57504a, 0x7a7268, 0x4e473f],
+      sunken_foundry: [0x4e3e34, 0x3a2d26, 0x5d4a3a, 0x463729],
+    };
+    const colors = palettes[this.currentMapId] ?? palettes.dusk_yard;
+    const perType = this.isSoftwareGl ? 70 : 150;
+    const half = 41;
+    const dummy = new THREE.Object3D();
+    const specs: Array<{ geo: THREE.BufferGeometry; tint: number; lift: number }> = [
+      { geo: new THREE.IcosahedronGeometry(1, 0), tint: 0, lift: 0.32 },
+      { geo: new THREE.TetrahedronGeometry(1), tint: 1, lift: 0.26 },
+      { geo: new THREE.BoxGeometry(1, 0.1, 1), tint: 2, lift: 0.4 },
+    ];
+    for (const spec of specs) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: colors[spec.tint % colors.length],
+        roughness: 0.95,
+        metalness: 0.18,
+        flatShading: true,
+      });
+      const mesh = new THREE.InstancedMesh(spec.geo, mat, perType);
+      mesh.castShadow = false;
+      mesh.receiveShadow = !this.isSoftwareGl;
+      mesh.frustumCulled = true;
+      let placed = 0;
+      let attempts = 0;
+      while (placed < perType && attempts < perType * 14) {
+        attempts++;
+        const x = (Math.random() * 2 - 1) * half;
+        const z = (Math.random() * 2 - 1) * half;
+        if (!isPointClearOfObstacles(x, z, 0.45, this.obstacles)) continue;
+        const y = getSurfaceFloorHeight(x, z, 0.6, 0.15, this.obstacles, this.ramps);
+        const s = 0.05 + Math.random() * 0.24;
+        dummy.position.set(x, y + s * spec.lift, z);
+        dummy.rotation.set(
+          Math.random() * 0.7 - 0.35,
+          Math.random() * Math.PI * 2,
+          Math.random() * 0.7 - 0.35,
+        );
+        dummy.scale.set(
+          s * (0.7 + Math.random() * 0.9),
+          s * (0.45 + Math.random() * 1.0),
+          s * (0.7 + Math.random() * 0.9),
+        );
+        dummy.updateMatrix();
+        mesh.setMatrixAt(placed++, dummy.matrix);
+      }
+      mesh.count = placed;
+      mesh.instanceMatrix.needsUpdate = true;
+      this.mapGroup.add(mesh);
+      this.mapDisposables.push(spec.geo, mat, mesh);
+    }
+  }
+
+  /**
+   * Async-loads an optional GLB prop and places it in the world at a fixed
+   * position. Scales by footprint length (or height), grounds it on the real
+   * floor height, optionally blocks movement/shots, and keeps the template
+   * cached by loadOptionalModel so repeats cost one fetch.
+   */
+  private placeStaticGlb(
+    path: string,
+    x: number,
+    z: number,
+    rotY: number,
+    opts: {
+      targetLen?: number;
+      targetHeight?: number;
+      collide?: boolean;
+      shadow?: boolean;
+      /** Extra depth buried into the ground (hides prop base geometry). */
+      sink?: number;
+    } = {},
+  ): void {
+    const mapAtCall = this.currentMapId;
+    void loadOptionalModel(modelPaths(path)).then((model) => {
+      // Abort if the player switched maps while the GLB was in flight.
+      if (!model || this.currentMapId !== mapAtCall) return;
+      const clone = model.clone(true);
+      const box = new THREE.Box3().setFromObject(clone);
+      if (box.isEmpty()) return;
+      const size = box.getSize(new THREE.Vector3());
+      const footprint = Math.max(size.x, size.z);
+      let scale = 1;
+      if (opts.targetLen && footprint > 0.001) scale = opts.targetLen / footprint;
+      else if (opts.targetHeight && size.y > 0.001) scale = opts.targetHeight / size.y;
+      clone.scale.setScalar(scale);
+      const scaled = new THREE.Box3().setFromObject(clone);
+      const scaledSize = scaled.getSize(new THREE.Vector3());
+      const groundY = getSurfaceFloorHeight(x, z, 0.6, 0.15, this.obstacles, this.ramps) - (opts.sink ?? 0);
+      // Wrap in a group so rotation pivots on the footprint center, not origin.
+      const grp = new THREE.Group();
+      clone.position.set(
+        -(scaled.min.x + scaled.max.x) / 2,
+        -scaled.min.y,
+        -(scaled.min.z + scaled.max.z) / 2,
+      );
+      grp.add(clone);
+      grp.position.set(x, groundY, z);
+      grp.rotation.y = rotY;
+      // Perf: only tall props cast shadows — small clutter roughly doubles
+      // the shadow-pass draw calls for negligible visual gain.
+      const castsShadow = scaledSize.y * scale > 1.6;
+      grp.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.castShadow = opts.shadow !== false && castsShadow;
+          m.receiveShadow = true;
+          if (opts.collide !== false) this.raycastTargets.push(m);
+        }
+      });
+      this.mapGroup.add(grp);
+      if (opts.collide) {
+        const c = Math.abs(Math.cos(rotY));
+        const s = Math.abs(Math.sin(rotY));
+        const ex = scaledSize.x * scale;
+        const ez = scaledSize.z * scale;
+        const hx = (c * ex + s * ez) / 2 + 0.2;
+        const hz = (s * ex + c * ez) / 2 + 0.2;
+        this.obstacles.push({
+          minX: x - hx,
+          maxX: x + hx,
+          minZ: z - hz,
+          maxZ: z + hz,
+          minY: groundY,
+          maxY: groundY + scaledSize.y * scale,
+        });
+      }
+    });
   }
 
   private buildRadiationZones(): void {
@@ -1317,7 +1627,7 @@ export class World {
     this.addVolumetricBeam(11, 8.5, -24, 0.32, 0.22, 1.4, 5.0, 17, 0xffaa5c, 0.11);
     this.addVolumetricBeam(28, 8.5, 2, 0.26, 0.2, 1.4, 5.0, 17, 0xffb366, 0.1);
 
-    const asphalt = this.texLib.createAsphaltSet(18);
+    const asphalt = createPolyHavenSet('asphalt', 42);
     const groundGeo = new THREE.PlaneGeometry(160, 160);
     groundGeo.rotateX(-Math.PI / 2);
     const groundMat = new THREE.MeshStandardMaterial({
@@ -1325,8 +1635,9 @@ export class World {
       map: asphalt.map,
       normalMap: asphalt.normalMap,
       roughnessMap: asphalt.roughnessMap,
-      roughness: 0.92,
-      metalness: 0.05,
+      aoMap: asphalt.aoMap,
+      roughness: 0.94,
+      metalness: 0.04,
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.receiveShadow = true;
@@ -1352,16 +1663,27 @@ export class World {
     }
 
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x383e47, roughness: 0.48, metalness: 0.78 });
-    const concrete = this.texLib.createConcreteSet(4, 2);
+    const wornMetal = createPolyHavenSet('metal', 3);
+    steelMat.normalMap = wornMetal.normalMap;
+    steelMat.roughnessMap = wornMetal.roughnessMap;
+    const concrete = createPolyHavenSet('concrete', 2);
     const concreteMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: concrete.map,
       normalMap: concrete.normalMap,
       roughnessMap: concrete.roughnessMap,
-      roughness: 0.88,
-      metalness: 0.05,
+      aoMap: concrete.aoMap,
+      roughness: 0.9,
+      metalness: 0.04,
     });
-    const trimMetalMat = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.35, metalness: 0.85 });
+    const trimMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x9aa2ac,
+      map: wornMetal.map,
+      normalMap: wornMetal.normalMap,
+      roughnessMap: wornMetal.roughnessMap,
+      roughness: 0.5,
+      metalness: 0.85,
+    });
     const catwalkDeckMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.55, metalness: 0.7 });
     const hazardRailMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, metalness: 0.55 });
     const crateTex = this.texLib.createMetalCrateSet();
@@ -3620,10 +3942,16 @@ export class World {
     entry.maxLife = 0.065;
   }
 
-  spawnSparks(point: THREE.Vector3, normal: THREE.Vector3, count = 8): void {
+  spawnSparks(point: THREE.Vector3, normal: THREE.Vector3, count = 8, tintHex = 0xffb347): void {
     for (let i = 0; i < count; i++) {
-      const s = this.sparks[this.sparkCursor];
+      const idx = this.sparkCursor;
+      const s = this.sparks[idx];
       this.sparkCursor = (this.sparkCursor + 1) % MAX_SPARKS;
+      this.sparkInstanced.setColorAt(
+        idx,
+        _tint.setHex(tintHex).offsetHSL(0, 0, (Math.random() - 0.5) * 0.1),
+      );
+      if (this.sparkInstanced.instanceColor) this.sparkInstanced.instanceColor.needsUpdate = true;
       s.active = true;
       s.pos.copy(point).addScaledVector(normal, 0.04);
       s.vel
