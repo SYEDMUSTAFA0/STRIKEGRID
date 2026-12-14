@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { loadOptionalModel, modelPaths } from './modelAssets';
+import { skeletonBounds } from './retarget';
 import { cgSetItem } from './crazygames';
 
 /**
@@ -35,23 +36,23 @@ export interface CharacterDef {
  * Shared by Enemies (runtime) and ModelInspect (preview animation).
  */
 export const BIP01_NODE_MAP: Record<string, string> = {
-  Hips: 'Bip01 Pelvis',
-  Spine: 'Bip01 Spine',
-  Chest: 'Bip01 Spine2',
-  Neck: 'Bip01 Neck',
-  Head: 'Bip01 Head',
-  UpperArm_L: 'Bip01 L UpperArm',
-  LowerArm_L: 'Bip01 L Forearm',
-  Hand_L: 'Bip01 L Hand',
-  UpperArm_R: 'Bip01 R UpperArm',
-  LowerArm_R: 'Bip01 R Forearm',
-  Hand_R: 'Bip01 R Hand',
-  UpperLeg_L: 'Bip01 L Thigh',
-  LowerLeg_L: 'Bip01 L Calf',
-  Foot_L: 'Bip01 L Foot',
-  UpperLeg_R: 'Bip01 R Thigh',
-  LowerLeg_R: 'Bip01 R Calf',
-  Foot_R: 'Bip01 R Foot',
+  Hips: 'Bip01_Pelvis',
+  Spine: 'Bip01_Spine',
+  Chest: 'Bip01_Spine2',
+  Neck: 'Bip01_Neck',
+  Head: 'Bip01_Head',
+  UpperArm_L: 'Bip01_L_UpperArm',
+  LowerArm_L: 'Bip01_L_Forearm',
+  Hand_L: 'Bip01_L_Hand',
+  UpperArm_R: 'Bip01_R_UpperArm',
+  LowerArm_R: 'Bip01_R_Forearm',
+  Hand_R: 'Bip01_R_Hand',
+  UpperLeg_L: 'Bip01_L_Thigh',
+  LowerLeg_L: 'Bip01_L_Calf',
+  Foot_L: 'Bip01_L_Foot',
+  UpperLeg_R: 'Bip01_R_Thigh',
+  LowerLeg_R: 'Bip01_R_Calf',
+  Foot_R: 'Bip01_R_Foot',
 };
 
 /**
@@ -130,13 +131,23 @@ export async function spawnCharacterModel(
   const tpl = await loadCharacterTemplate(def);
   if (!tpl) return null;
   const clone = skeletonClone(tpl);
-  const box = new THREE.Box3().setFromObject(clone);
+  clone.updateMatrixWorld(true);
+  // Skinned GLBs: mesh bounding boxes don't match the skeleton — measure
+  // joint spread so the soldier lands at a true 1.8 m.
+  const bounds = skeletonBounds(clone);
+  const box = bounds
+    ? new THREE.Box3(bounds.min, bounds.max)
+    : new THREE.Box3().setFromObject(clone);
   if (box.isEmpty()) return null;
   const size = box.getSize(new THREE.Vector3());
   if (size.y <= 0.0001) return null;
   const g = new THREE.Group();
   clone.scale.setScalar(targetHeight / size.y);
-  const scaled = new THREE.Box3().setFromObject(clone);
+  clone.updateMatrixWorld(true);
+  const scaled = skeletonBounds(clone) ?? (() => {
+    const b = new THREE.Box3().setFromObject(clone);
+    return { min: b.min, max: b.max };
+  })();
   clone.position.set(
     -(scaled.min.x + scaled.max.x) / 2,
     -scaled.min.y,

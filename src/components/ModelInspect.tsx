@@ -2,8 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CHARACTERS, BIP01_NODE_MAP } from '../game/characters';
-import { loadOptionalModel, modelPaths, retargetAnimationClip } from '../game/modelAssets';
+import { CHARACTERS } from '../game/characters';
+import { configureModelLoader, loadOptionalModel, modelPaths } from '../game/modelAssets';
+import {
+  attachRifleToSkeleton,
+  buildSoldierActions,
+  getSoldierAnimationClips,
+  type SoldierActionKey,
+  type SoldierRifle,
+} from '../game/soldierAnims';
+import {
+  createWeaponRig,
+  getGripTuning,
+  updateWeaponRig,
+  SOLDIER_IK_WEIGHTS,
+  type WeaponRigState,
+} from '../game/weaponRig';
+import { skeletonBounds } from '../game/retarget';
+import { VEHICLE_INSPECT_LINEUP } from '../game/vehicleAssets';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 
 interface ModelStats {
@@ -12,12 +28,16 @@ interface ModelStats {
   skinned: number;
   bones: number;
   textures: number;
+  /** Bounding-box dimensions in model units, "LxWxH". */
+  dims?: string;
 }
 
 interface InspectEntry {
   id: string;
   name: string;
   file: string;
+  /** Original source filename (vechicle-models/) shown for vehicles. */
+  src?: string;
   faceGroup?: 'A' | 'B' | 'C' | 'D';
   dupOf?: string;
 }
@@ -30,60 +50,14 @@ const CHAR_MODELS: InspectEntry[] = CHARACTERS.filter((c) => c.file).map((c) => 
   dupOf: c.dupOf,
 }));
 
-/** Vehicle lineup for ?inspect=1&kind=vehicles — every GLB in public/models. */
-const vehFam = (id: string, label: string, files: string[]): InspectEntry[] =>
-  files.map((file, i) => ({
-    id: `${id}-${i}`,
-    name: `${label}${i === 0 ? '' : ` · ${i}`}`,
-    file,
-  }));
-
-const VEHICLE_MODELS: InspectEntry[] = [
-  ...vehFam('tank', 'Battle Tank', ['tank.glb']),
-  ...vehFam('apc', 'APC 8x8', ['apc.glb']),
-  ...vehFam('mrap', 'MRAP 4x4', ['mrap-4x4.glb']),
-  ...vehFam('cargo', 'Cargo Truck 6x6', ['cargo-truck-6x6.glb']),
-  ...vehFam('car-suv', 'Car Kit SUV', [
-    'car-suv.glb', 'car-kit-suv-custom.glb', 'car-kit-suv-custom-1.glb',
-    'car-kit-suv-custom-2.glb', 'car-kit-suv-custom-3.glb', 'car-kit-suv-custom-4.glb',
-    'car-kit-suv-custom-5.glb', 'car-kit-suv-custom-6.glb', 'car-kit-suv-custom-7.glb',
-  ]),
-  ...vehFam('car-police', 'Car Kit Police', ['car-police.glb']),
-  ...vehFam('car-sport', 'Car Kit Sedan Sport', [
-    'car-sport.glb', 'car-kit-sedan-sports-custom.glb', 'car-kit-sedan-sports-custom-1.glb',
-    'car-kit-sedan-sports-custom-2.glb', 'car-kit-sedan-sports-custom-3.glb',
-    'car-kit-sedan-sports-custom-4.glb', 'car-kit-sedan-sports-custom-6.glb',
-    'car-kit-sedan-sports-custom-7.glb', 'car-kit-sedan-sports-custom-8.glb',
-  ]),
-  ...vehFam('car-firetruck', 'Car Kit Firetruck', ['car-firetruck.glb']),
-  ...vehFam('car-race', 'Car Kit Race Future', [
-    'car-race.glb', 'car-kit-race-future-custom.glb', 'car-kit-race-future-custom-1.glb',
-    'car-kit-race-future-custom-2.glb', 'car-kit-race-future-custom-3.glb',
-    'car-kit-race-future-custom-4.glb', 'car-kit-race-future-custom-5.glb',
-    'car-kit-race-future-custom-6.glb', 'car-kit-race-future-custom-7.glb',
-    'car-kit-race-future-custom-8.glb', 'car-kit-race-future-custom-9.glb',
-  ]),
-  ...vehFam('bike-carbon', 'Carbon Racing Bike', [
-    'bikes-carbon-racing-bike.glb', 'bikes-carbon-racing-bike-custom.glb',
-    'bikes-carbon-racing-bike-custom-1.glb', 'bikes-carbon-racing-bike-custom-2.glb',
-    'bikes-carbon-racing-bike-custom-3.glb', 'bikes-carbon-racing-bike-custom-4.glb',
-    'bikes-carbon-racing-bike-custom-5.glb', 'bikes-carbon-racing-bike-custom-6.glb',
-    'bikes-carbon-racing-bike-custom-7.glb',
-  ]),
-  ...vehFam('bike-motor', 'Cyberpunk Motorbike', [
-    'bike-motor.glb', 'bikes-cyberpunk-motorbike-custom.glb', 'bikes-cyberpunk-motorbike-custom-2.glb',
-    'bikes-cyberpunk-motorbike-custom-3.glb', 'bikes-cyberpunk-motorbike-custom-4.glb',
-    'bikes-cyberpunk-motorbike-custom-5.glb', 'bikes-cyberpunk-motorbike-custom-6.glb',
-    'bikes-cyberpunk-motorbike-custom-7.glb', 'bikes-cyberpunk-motorbike-custom-8.glb',
-    'bikes-cyberpunk-motorbike-custom-9.glb', 'bikes-cyberpunk-motorbike-custom-10.glb',
-  ]),
-  ...vehFam('bike-city', 'Urban Bicycle', [
-    'bike-city.glb', 'bikes-urban-bicycle-custom.glb', 'bikes-urban-bicycle-custom-1.glb',
-    'bikes-urban-bicycle-custom-2.glb', 'bikes-urban-bicycle-custom-3.glb',
-    'bikes-urban-bicycle-custom-4.glb', 'bikes-urban-bicycle-custom-5.glb',
-    'bikes-urban-bicycle-custom-6.glb',
-  ]),
-];
+/** Vehicle lineup for ?inspect=1&kind=vehicles / ?vehicles=1 — every GLB
+ *  in public/models, generated from the stage-8.9 asset registry. */
+const VEHICLE_MODELS: InspectEntry[] = VEHICLE_INSPECT_LINEUP.map((v) => ({
+  id: v.id,
+  name: v.name,
+  file: v.file,
+  src: v.source,
+}));
 
 function collectStats(root: THREE.Object3D): Omit<ModelStats, 'status'> {
   let meshes = 0;
@@ -107,7 +81,12 @@ function collectStats(root: THREE.Object3D): Omit<ModelStats, 'status'> {
       }
     }
   });
-  return { meshes, skinned, bones, textures: tex.size };
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const dims = box.isEmpty()
+    ? undefined
+    : `${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}`;
+  return { meshes, skinned, bones, textures: tex.size, dims };
 }
 
 /**
@@ -119,18 +98,35 @@ export function ModelInspect() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isVehicles =
     typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('kind') === 'vehicles';
+    (() => {
+      const q = new URLSearchParams(window.location.search);
+      return q.get('kind') === 'vehicles' || q.has('vehicles');
+    })();
   const MODELS = isVehicles ? VEHICLE_MODELS : CHAR_MODELS;
   const SPACING = isVehicles ? 4.6 : 2.6;
   const [stats, setStats] = useState<Record<string, ModelStats>>({});
   const [focus, setFocus] = useState(0);
-  const [view, setView] = useState<'overview' | 'front' | 'side' | 'rear' | 'face'>('overview');
-  const [anim, setAnim] = useState<'idle' | 'walk' | 'run' | 'none'>('idle');
+  const [view, setView] = useState<'overview' | 'front' | 'side' | 'rear' | 'top' | 'face'>('overview');
+  const [anim, setAnim] = useState<SoldierActionKey | 'none'>('idle');
+  const [paused, setPaused] = useState(false);
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  const [showMarkers, setShowMarkers] = useState(false);
   const animRef = useRef(anim);
   animRef.current = anim;
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const mixersRef = useRef<
-    { mixer: THREE.AnimationMixer; actions: Map<string, THREE.AnimationAction>; apply: () => void }[]
+    {
+      mixer: THREE.AnimationMixer;
+      actions: Map<SoldierActionKey, THREE.AnimationAction>;
+      apply: () => void;
+      overlayKey: SoldierActionKey | null;
+      overlayTimer: number;
+      weapon: WeaponRigState | null;
+      markers: THREE.Group | null;
+    }[]
   >([]);
+  const skelHelpersRef = useRef<THREE.SkeletonHelper[]>([]);
   const apiRef = useRef<{
     positions: THREE.Vector3[];
     camera: THREE.PerspectiveCamera;
@@ -142,6 +138,7 @@ export function ModelInspect() {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    configureModelLoader(renderer);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -171,20 +168,9 @@ export function ModelInspect() {
     const positions: THREE.Vector3[] = [];
     const wrapById = new Map<string, THREE.Object3D>();
 
-    // Retargeted donor clips (vinish 17-bone -> Bip01) shared by all models.
+    // Shared Bip01 clip set (Quaternius UAL retarget + vinish donor).
     // Vehicles have no skeleton — skip the donor entirely for that lineup.
-    const donorReady = isVehicles
-      ? Promise.resolve<THREE.AnimationClip[]>([])
-      : loadOptionalModel(modelPaths('soldier_anims.glb')).then((m) => {
-          const clips = (m?.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
-          const retargeted = clips.map((c) => retargetAnimationClip(c, BIP01_NODE_MAP));
-          console.log(
-            `[inspect] donor clips: ${
-              retargeted.map((c) => `${c.name}(${c.tracks.length}t)`).join(', ') || 'NONE'
-            }`,
-          );
-          return retargeted;
-        });
+    const donorReady = isVehicles ? Promise.resolve<THREE.AnimationClip[]>([]) : getSoldierAnimationClips();
 
     MODELS.forEach((def, i) => {
       const x = (i - (MODELS.length - 1) / 2) * SPACING;
@@ -203,7 +189,7 @@ export function ModelInspect() {
       ctx.fillText(def.name.toUpperCase(), 256, 42);
       ctx.fillStyle = '#94a3b8';
       ctx.font = '22px monospace';
-      ctx.fillText(def.file!, 256, 76);
+      ctx.fillText(def.src ?? def.file!, 256, 76);
       const tex = new THREE.CanvasTexture(cv);
       const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
       spr.scale.set(2.4, 0.45, 1);
@@ -241,40 +227,96 @@ export function ModelInspect() {
               -(b2.min.z + b2.max.z) / 2,
             );
           }
-        } else if (size.y > 0.001) {
-          clone.scale.setScalar(1.8 / size.y);
-          const b2 = new THREE.Box3().setFromObject(clone);
-          clone.position.set(
-            -(b2.min.x + b2.max.x) / 2,
-            -b2.min.y,
-            -(b2.min.z + b2.max.z) / 2,
-          );
+        } else {
+          // Skinned soldiers: joint spread is the true height (mesh bbox lies).
+          clone.updateMatrixWorld(true);
+          const bounds = skeletonBounds(clone);
+          const b0 = bounds
+            ? new THREE.Box3(bounds.min, bounds.max)
+            : new THREE.Box3().setFromObject(clone);
+          const size0 = b0.getSize(new THREE.Vector3());
+          if (size0.y > 0.001) {
+            clone.scale.setScalar(1.8 / size0.y);
+            clone.updateMatrixWorld(true);
+            const b2 = skeletonBounds(clone) ?? (() => {
+              const b = new THREE.Box3().setFromObject(clone);
+              return { min: b.min, max: b.max };
+            })();
+            clone.position.set(
+              -(b2.min.x + b2.max.x) / 2,
+              -b2.min.y,
+              -(b2.min.z + b2.max.z) / 2,
+            );
+          }
         }
         clone.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh) m.castShadow = true;
         });
         wrap.add(clone);
+        let rifle: SoldierRifle | null = null;
+        if (!isVehicles) {
+          rifle = attachRifleToSkeleton(clone, getGripTuning(def.id).anchorPos);
+          const skel = new THREE.SkeletonHelper(clone);
+          skel.visible = false;
+          wrap.add(skel);
+          skelHelpersRef.current.push(skel);
+        }
         void donorReady.then((clips) => {
           if (!clips.length) return;
-          const mixer = new THREE.AnimationMixer(clone);
-          const actions = new Map<string, THREE.AnimationAction>();
-          const wanted: Array<[string, RegExp]> = [
-            ['idle', /idle/i],
-            ['walk', /walk/i],
-            ['run', /run|sprint/i],
-          ];
-          for (const c of clips) {
-            for (const [k, re] of wanted) {
-              if (!actions.has(k) && re.test(c.name)) actions.set(k, mixer.clipAction(c));
-            }
+          const built = buildSoldierActions(clone, clips);
+          if (!built) return;
+          const { mixer, actions } = built;
+          const weapon = rifle ? createWeaponRig(clone, rifle, getGripTuning(def.id)) : null;
+          // IK/weapon markers riding the rifle: foregrip (green), mag well
+          // (orange), muzzle (blue). Toggled by the markers debug option.
+          let markers: THREE.Group | null = null;
+          if (rifle) {
+            markers = new THREE.Group();
+            markers.name = 'ik_markers';
+            markers.visible = false;
+            const mk = (x: number, y: number, z: number, c: number) => {
+              const s = new THREE.Mesh(
+                new THREE.SphereGeometry(0.018, 8, 8),
+                new THREE.MeshBasicMaterial({ color: c, depthTest: false }),
+              );
+              s.position.set(x, y, z);
+              markers!.add(s);
+            };
+            mk(0, 0.05, 0.39, 0x22ff88); // foregrip (left-hand IK target)
+            mk(0, -0.02, 0.11, 0xff8833); // mag well (reload path)
+            mk(0, 0.032, 0.75, 0x4488ff); // muzzle
+            rifle.aimPivot.add(markers);
           }
-          if (!actions.size) return;
           const rec = {
             mixer,
             actions,
+            weapon,
+            markers,
+            overlayKey: null as SoldierActionKey | null,
+            overlayTimer: 0,
             apply: () => {
               const want = animRef.current;
+              if (want === 'none') {
+                for (const [, a] of actions) a.fadeOut(0.25);
+                return;
+              }
+              const ONE_SHOT = new Set<SoldierActionKey>(['shoot', 'reload', 'hit', 'jump']);
+              if (ONE_SHOT.has(want)) {
+                // Play the one-shot, then settle back to idle.
+                const shot = actions.get(want);
+                const base = actions.get('idle') ?? actions.values().next().value;
+                if (shot && shot !== base) {
+                  for (const [, a] of actions) {
+                    if (a !== shot) a.fadeOut(0.12);
+                  }
+                  shot.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.08).play();
+                  rec.overlayKey = want;
+                  rec.overlayTimer = shot.getClip().duration;
+                  if (want === 'shoot' && rec.weapon) rec.weapon.recoil = 1;
+                }
+                return;
+              }
               for (const [k, a] of actions) {
                 if (k === want) a.reset().fadeIn(0.25).play();
                 else a.fadeOut(0.25);
@@ -288,6 +330,12 @@ export function ModelInspect() {
     });
 
     apiRef.current = { positions, camera, controls };
+    // Debug/testing hook: lets automated checks inspect live mixers/bones.
+    (window as unknown as { __sgInspect?: unknown }).__sgInspect = {
+      mixers: mixersRef.current,
+      wraps: wrapById,
+      animRef,
+    };
     const resize = () => {
       const w = canvas.clientWidth || window.innerWidth;
       const h = canvas.clientHeight || window.innerHeight;
@@ -303,7 +351,44 @@ export function ModelInspect() {
     const loop = () => {
       raf = requestAnimationFrame(loop);
       const dt = clock.getDelta();
-      for (const r of mixersRef.current) r.mixer.update(dt);
+      if (!pausedRef.current) {
+        for (const r of mixersRef.current) {
+          r.mixer.update(dt);
+          if (r.overlayTimer > 0) {
+            r.overlayTimer -= dt;
+            if (r.overlayTimer <= 0) {
+              const ov = r.overlayKey ? r.actions.get(r.overlayKey) : null;
+              if (ov) ov.fadeOut(0.15);
+              r.overlayKey = null;
+              const base = r.actions.get('idle') ?? r.actions.values().next().value;
+              if (base) base.reset().fadeIn(0.18).play();
+            }
+          }
+          // Weapon constraint: same pipeline as gameplay (IK + aim + recoil).
+          if (r.weapon) {
+            const ONE_SHOT = new Set<SoldierActionKey>(['shoot', 'reload', 'hit', 'jump']);
+            const want = animRef.current;
+            const overlayActive = r.overlayKey !== null && r.overlayTimer > 0;
+            const baseKey =
+              want === 'none' ? 'idle'
+              : ONE_SHOT.has(want as SoldierActionKey) && !overlayActive ? 'idle'
+              : (want as SoldierActionKey);
+            const activeKey = overlayActive ? r.overlayKey! : baseKey;
+            const reloadClip = r.actions.get('reload')?.getClip();
+            const reloadT =
+              r.overlayKey === 'reload' && reloadClip && reloadClip.duration > 0
+                ? 1 - r.overlayTimer / reloadClip.duration
+                : -1;
+            updateWeaponRig(r.weapon, {
+              aim: baseKey === 'aim' || activeKey === 'aim',
+              aimTarget: null,
+              ik: SOLDIER_IK_WEIGHTS[activeKey] ?? 1,
+              reloadT,
+              dt,
+            });
+          }
+        }
+      }
       controls.update();
       renderer.render(scene, camera);
     };
@@ -334,6 +419,12 @@ export function ModelInspect() {
     for (const r of mixersRef.current) r.apply();
   }, [anim]);
 
+  // Debug toggles: skeleton helpers + weapon/IK markers.
+  useEffect(() => {
+    for (const h of skelHelpersRef.current) h.visible = showSkeleton;
+    for (const r of mixersRef.current) if (r.markers) r.markers.visible = showMarkers;
+  }, [showSkeleton, showMarkers, stats]);
+
   // Camera presets.
   useEffect(() => {
     const api = apiRef.current;
@@ -343,10 +434,14 @@ export function ModelInspect() {
       view === 'front' ? new THREE.Vector3(0, 0.4, 1) :
       view === 'side' ? new THREE.Vector3(1, 0.4, 0) :
       view === 'rear' ? new THREE.Vector3(0, 0.4, -1) :
+      view === 'top' ? new THREE.Vector3(0.001, 1, 0.001) :
       new THREE.Vector3(0.4, 0.45, 1);
     if (view === 'overview') {
       api.camera.position.set(0, MODELS.length * 0.55, MODELS.length * SPACING * 0.62);
       api.controls.target.set(0, 0.9, 0);
+    } else if (view === 'top') {
+      api.camera.position.set(p.x, 4.2, p.z + 0.01);
+      api.controls.target.copy(p).setY(0.4);
     } else if (view === 'face') {
       // Close-up on the head (~1.55 m up a 1.8 m model).
       api.camera.position.set(p.x + 0.15, 1.62, p.z + 0.85);
@@ -367,7 +462,7 @@ export function ModelInspect() {
           Model Inspection
         </div>
         <div className="text-[9px] tracking-[0.16em] uppercase text-stone-500 mb-1">
-          ?inspect=1{isVehicles ? '&kind=vehicles' : ''} · {MODELS.length} GLBs · drag to orbit
+          {isVehicles ? '?vehicles=1' : '?inspect=1'} · {MODELS.length} GLBs · drag to orbit
         </div>
         <div className="text-[9px] tracking-[0.1em] text-stone-500 mb-3 leading-relaxed">
           {isVehicles
@@ -376,11 +471,14 @@ export function ModelInspect() {
             the source files (groups A–D). Export variants share identical mesh + textures.</>}
         </div>
         <div className="flex gap-1 mb-1.5">
-          {(['overview', 'front', 'side', 'rear', 'face'] as const).map((v) => (
+          {(isVehicles
+            ? ['overview', 'front', 'side', 'rear', 'top']
+            : ['overview', 'front', 'side', 'rear', 'face']
+          ).map((v) => (
             <button
               key={v}
               type="button"
-              onClick={() => setView(v)}
+              onClick={() => setView(v as typeof view)}
               className={`flex-1 py-1.5 rounded border text-[9px] tracking-[0.18em] uppercase cursor-pointer ${
                 view === v
                   ? 'border-amber-500/80 bg-[#1e2839] text-amber-300'
@@ -391,8 +489,14 @@ export function ModelInspect() {
             </button>
           ))}
         </div>
-        <div className="flex gap-1 mb-3">
-          {(['idle', 'walk', 'run', 'none'] as const).map((a) => (
+        {!isVehicles && (
+        <div className="flex flex-wrap gap-1 mb-1.5">
+          {(
+            [
+              'idle', 'walk', 'run', 'sprint', 'aim', 'crouchIdle', 'crouchMove',
+              'shoot', 'reload', 'hit', 'death', 'jump', 'none',
+            ] as const
+          ).map((a) => (
             <button
               key={a}
               type="button"
@@ -407,6 +511,31 @@ export function ModelInspect() {
             </button>
           ))}
         </div>
+        )}
+        {!isVehicles && (
+          <div className="flex flex-wrap gap-1 mb-3">
+            {(
+              [
+                ['pause', paused, setPaused],
+                ['skeleton', showSkeleton, setShowSkeleton],
+                ['ik markers', showMarkers, setShowMarkers],
+              ] as const
+            ).map(([label, on, set]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => set(!on)}
+                className={`flex-1 py-1.5 rounded border text-[9px] tracking-[0.18em] uppercase cursor-pointer ${
+                  on
+                    ? 'border-emerald-500/80 bg-[#14251c] text-emerald-300'
+                    : 'border-stone-800 text-stone-400 hover:border-stone-600'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="space-y-1.5">
           {MODELS.map((def, i) => {
             const st = stats[def.id];
@@ -440,11 +569,12 @@ export function ModelInspect() {
                   </span>
                 </div>
                 <div className="text-[8.5px] tracking-[0.12em] uppercase text-stone-500 truncate">
-                  {def.file}
+                  {isVehicles ? `${def.src ?? def.file} → ${def.file}` : def.file}
                 </div>
                 {st?.status === 'ok' && (
                   <div className="text-[8.5px] tracking-[0.1em] text-stone-400 mt-0.5 tabular-nums">
-                    meshes {st.meshes} · skinned {st.skinned} · bones {st.bones} · tex {st.textures}
+                    meshes {st.meshes} · mats/tex {st.textures}
+                    {st.dims ? ` · ${st.dims}` : ''}
                   </div>
                 )}
               </button>

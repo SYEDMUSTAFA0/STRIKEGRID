@@ -15,6 +15,7 @@ import { AuthModal } from './AuthModal';
 import { ProfilePanel } from './ProfilePanel';
 import { CharacterSelect } from './CharacterSelect';
 import { avatarPreset, defaultProfileDetails, type ProfileDetails } from '../game/userProfile';
+import { CAMPAIGN_MISSIONS, isMissionUnlocked, loadCampaignProgress } from '../game/mission';
 import type { BackendKind, PlayerProfile, RegistrationDetails } from '../game/auth';
 import type {
   GameSettings,
@@ -85,7 +86,7 @@ const PREVIEW_WEAPONS: ReadonlyArray<{ id: WeaponId; label: string }> = [
 
 const MAP_BRIEFS: Record<MapId, string> = {
   dusk_yard:
-    'Container compound at dusk. Overhead catwalks, steel ramps, and a gantry crane overlook the yard.',
+    'Sector 09 port under blackout — military checkpoint, container yard, warehouse, vehicle depot and command facility. Hostile forces hold the port.',
   arctic_outpost:
     'Snowbound research base under whiteout. Radar domes, bunkers, and snowbank ramps in sub-zero fog.',
   desert_compound:
@@ -203,6 +204,13 @@ export function Menus({
     const activeMap = MAP_SPECS[settings.mapId];
 
     const previewSpec = WEAPON_SPECS[previewWeapon];
+
+    // Operation Blackout campaign state (Sector 09 only).
+    const campaignProgress = settings.mapId === 'dusk_yard' ? loadCampaignProgress() : null;
+    const activeMission =
+      settings.missionId != null
+        ? CAMPAIGN_MISSIONS.find((m) => m.id === settings.missionId) ?? null
+        : null;
 
     return (
       <div className="fixed inset-0 z-20 pointer-events-none font-mono text-stone-100">
@@ -402,14 +410,58 @@ export function Menus({
             {/* Mission brief strip */}
             <div className="mb-5 border-t border-stone-800/70 pt-4">
               <div className="flex items-center justify-between mb-1.5">
-                <SectionLabel>Mission Brief</SectionLabel>
+                <SectionLabel>{activeMission ? `Operation Blackout — ${activeMission.name}` : 'Mission Brief'}</SectionLabel>
                 <span className="text-[9px] tracking-[0.24em] text-stone-500 uppercase">
-                  Objective: Survive
+                  {activeMission ? `${activeMission.objectives.length} Objectives` : 'Objective: Survive'}
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-stone-300/90 mb-2.5">
-                {MAP_BRIEFS[settings.mapId]}
+                {activeMission ? activeMission.briefing : MAP_BRIEFS[settings.mapId]}
               </p>
+              {settings.mapId === 'dusk_yard' && (
+                <div className="mb-2.5">
+                  <div className="text-[9px] tracking-[0.22em] uppercase text-stone-500 mb-1.5">
+                    Operation Blackout — Campaign
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ missionId: null })}
+                      className={`px-2 py-1.5 rounded border text-[9.5px] font-bold tracking-[0.12em] uppercase cursor-pointer transition-colors ${
+                        settings.missionId == null
+                          ? 'border-amber-500/80 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-[#11161f]/70 text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      Wave Ops
+                    </button>
+                    {CAMPAIGN_MISSIONS.map((m) => {
+                      const unlocked = isMissionUnlocked(m);
+                      const selected = settings.missionId === m.id;
+                      const stars = campaignProgress?.stars[m.id] ?? 0;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={!unlocked}
+                          onClick={() => unlocked && onUpdateSettings({ missionId: m.id })}
+                          title={unlocked ? m.briefing : 'Complete the previous mission to unlock'}
+                          className={`px-2 py-1.5 rounded border text-[9.5px] font-bold tracking-[0.1em] uppercase cursor-pointer transition-colors ${
+                            selected
+                              ? 'border-amber-500/80 bg-amber-500/15 text-amber-300'
+                              : unlocked
+                                ? 'border-stone-800 bg-[#11161f]/70 text-stone-300 hover:text-stone-100 hover:border-stone-600'
+                                : 'border-stone-800/60 bg-[#0d1117]/60 text-stone-600 cursor-not-allowed'
+                          }`}
+                        >
+                          {unlocked ? `M${m.index}` : '🔒'} {m.name}
+                          {stars > 0 && <span className="text-amber-400"> {'★'.repeat(stars)}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {MISSION_ZONES.map((z) => (
                   <div
@@ -743,22 +795,31 @@ export function Menus({
   if (hud.phase === 'levelclear') {
     const nextLevel = Math.min(MAX_LEVEL, hud.levelInfo.level + 1);
     const atMax = hud.levelInfo.level >= MAX_LEVEL;
+    const mr = hud.missionResult ?? null;
     return (
       <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4 font-mono text-stone-100">
         <div className="w-full max-w-md rounded-lg bg-[#10141c]/95 backdrop-blur-md border border-emerald-900/50 border-t-4 border-t-emerald-500 p-5 sm:p-7 shadow-2xl tac-fade-up">
           <div className="text-xs tracking-[0.28em] text-emerald-400 uppercase mb-1">
-            All Waves Cleared
+            {mr ? 'Operation Complete' : 'All Waves Cleared'}
           </div>
           <h2 className="text-2xl sm:text-3xl font-bold tracking-[0.16em] uppercase text-stone-100 mb-2">
-            Sector Secure
+            {mr ? mr.name : 'Sector Secure'}
           </h2>
           <p className="text-[11px] tracking-[0.14em] uppercase text-stone-400 mb-6">
-            Level {hud.levelInfo.level} · {hud.levelInfo.label} complete —{' '}
-            {hud.stats.kills} eliminations
+            {mr ? (
+              <>
+                <span className="text-amber-300 text-base tracking-[0.3em]">{'★'.repeat(mr.stars)}{'☆'.repeat(3 - mr.stars)}</span>
+                <br />
+                Time {Math.floor(mr.timeSec / 60)}:{String(Math.floor(mr.timeSec % 60)).padStart(2, '0')} ·{' '}
+                Accuracy {Math.round(mr.accuracy * 100)}% · {hud.stats.kills} eliminations
+              </>
+            ) : (
+              <>Level {hud.levelInfo.level} · {hud.levelInfo.label} complete — {hud.stats.kills} eliminations</>
+            )}
           </p>
 
           <div className="flex flex-col gap-2.5">
-            {!atMax && (
+            {!mr && !atMax && (
               <button
                 type="button"
                 onClick={onDeployNextLevel}
@@ -772,7 +833,7 @@ export function Menus({
               onClick={onReplayLevel}
               className="w-full py-2.5 bg-[#19202d] hover:bg-[#232d3f] border border-stone-700 text-stone-200 tracking-[0.18em] uppercase text-xs cursor-pointer"
             >
-              Replay Level {hud.levelInfo.level}
+              {mr ? 'Replay Mission' : `Replay Level ${hud.levelInfo.level}`}
             </button>
             <button
               type="button"

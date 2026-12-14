@@ -19,6 +19,13 @@ import {
   type WorldBuildContext,
 } from './vehicles';
 import type { AABB2D, GraphicsQuality, MapId, RampCollider } from './types';
+import {
+  attachTurretPivot,
+  pickVehicleVariant,
+  vehicleFamilyForAnyFile,
+  wrapAngle,
+  type TurretPivot,
+} from './vehicleAssets';
 
 export interface DrivableVehicle {
   id: number;
@@ -103,6 +110,8 @@ export interface ActiveFragGrenade {
 
 export interface DestructibleProp {
   id: number;
+  missionId?: string;
+  authoredMissionId?: string;
   kind: 'crate' | 'barrel';
   group: THREE.Group;
   hitMesh: THREE.Mesh;
@@ -161,45 +170,6 @@ export function classifyImpactSurface(object: THREE.Object3D): number {
   return 0xffb347;
 }
 
-/**
- * Recolor-variant pools for the downloaded vehicle GLBs (vechicle-models/).
- * The "-custom-N" files are texture recolors of the same mesh — picking one
- * per placement slot gives visible variety without new geometry.
- */
-const VEHICLE_VARIANTS: Record<string, string[]> = {
-  'car-suv.glb': [
-    'car-suv.glb', 'car-kit-suv-custom.glb', 'car-kit-suv-custom-1.glb',
-    'car-kit-suv-custom-2.glb', 'car-kit-suv-custom-3.glb', 'car-kit-suv-custom-4.glb',
-    'car-kit-suv-custom-5.glb', 'car-kit-suv-custom-6.glb', 'car-kit-suv-custom-7.glb',
-  ],
-  'car-sport.glb': [
-    'car-sport.glb', 'car-kit-sedan-sports-custom.glb', 'car-kit-sedan-sports-custom-1.glb',
-    'car-kit-sedan-sports-custom-2.glb', 'car-kit-sedan-sports-custom-3.glb',
-    'car-kit-sedan-sports-custom-4.glb', 'car-kit-sedan-sports-custom-6.glb',
-    'car-kit-sedan-sports-custom-7.glb', 'car-kit-sedan-sports-custom-8.glb',
-  ],
-  'car-race.glb': [
-    'car-race.glb', 'car-kit-race-future-custom.glb', 'car-kit-race-future-custom-1.glb',
-    'car-kit-race-future-custom-2.glb', 'car-kit-race-future-custom-3.glb',
-    'car-kit-race-future-custom-4.glb', 'car-kit-race-future-custom-5.glb',
-    'car-kit-race-future-custom-6.glb', 'car-kit-race-future-custom-7.glb',
-    'car-kit-race-future-custom-8.glb', 'car-kit-race-future-custom-9.glb',
-  ],
-  'bike-city.glb': [
-    'bike-city.glb', 'bikes-urban-bicycle-custom.glb', 'bikes-urban-bicycle-custom-1.glb',
-    'bikes-urban-bicycle-custom-2.glb', 'bikes-urban-bicycle-custom-3.glb',
-    'bikes-urban-bicycle-custom-4.glb', 'bikes-urban-bicycle-custom-5.glb',
-    'bikes-urban-bicycle-custom-6.glb',
-  ],
-  'bike-motor.glb': [
-    'bike-motor.glb', 'bikes-cyberpunk-motorbike-custom.glb', 'bikes-cyberpunk-motorbike-custom-2.glb',
-    'bikes-cyberpunk-motorbike-custom-3.glb', 'bikes-cyberpunk-motorbike-custom-4.glb',
-    'bikes-cyberpunk-motorbike-custom-5.glb', 'bikes-cyberpunk-motorbike-custom-6.glb',
-    'bikes-cyberpunk-motorbike-custom-7.glb', 'bikes-cyberpunk-motorbike-custom-8.glb',
-    'bikes-cyberpunk-motorbike-custom-9.glb', 'bikes-cyberpunk-motorbike-custom-10.glb',
-  ],
-};
-
 export class World {
   public readonly obstacles: AABB2D[] = [];
   public readonly ramps: RampCollider[] = [];
@@ -207,6 +177,7 @@ export class World {
   public readonly waypoints: THREE.Vector3[] = [];
   public readonly spawnPoints: THREE.Vector3[] = [];
   public readonly pickups: PickupItem[] = [];
+  public readonly interactions: Array<{ id: string; position: THREE.Vector3; radius: number; mesh: THREE.Object3D }> = [];
   public currentMapId: MapId = 'dusk_yard';
 
   private readonly texLib: ProceduralTextureLibrary;
@@ -250,12 +221,15 @@ export class World {
     minX: number;
     maxX: number;
   } | null = null;
+  /** Yaw pivots extracted from static military GLBs (tank/APC/MRAP turrets). */
+  private vehicleTurrets: TurretPivot[] = [];
   private atmosphericPoints: THREE.Points | null = null;
   private particleMode: 'embers' | 'snow' | 'dust' | 'rain' = 'embers';
   private shadowQuality: GraphicsQuality = 'high';
 
   private destructibleProps: DestructibleProp[] = [];
   private nextPropId = 1;
+  private missionEventCounts = new Map<string, number>();
   private onShellBounceSound: (() => void) | null = null;
   private onGrenadeBounceSound: (() => void) | null = null;
   private onGrenadeBeepSound: ((urgent: boolean) => void) | null = null;
@@ -599,90 +573,123 @@ export class World {
       this.placeSector09Props();
     } else {
       this.placeSharedNature();
+      this.placeMapVehicles(mapId);
     }
     this.setShadowQuality(this.shadowQuality);
   }
 
-  /** Deterministically picks a recolor variant for vehicle dressing slots. */
-  private pickVehicleVariant(path: string, x: number, z: number): string {
-    const variants = VEHICLE_VARIANTS[path];
-    if (!variants || variants.length === 0) return path;
-    const seed = Math.abs(Math.round(x * 7 + z * 13)) % variants.length;
-    return variants[seed];
+  /**
+   * Stage 8.9 — deterministic vehicle dressing for the five non-Sector-09
+   * maps. Category-appropriate picks only (no sports cars in the arctic
+   * outpost, no bicycles in the foundry), recolor variants resolved through
+   * the shared registry so placement is stable across sessions.
+   */
+  private placeMapVehicles(mapId: MapId): void {
+    const spots: Record<string, Array<[string, number, number, number]>> = {
+      arctic_outpost: [
+        ['car-suv.glb', -30, -26, 0.7],
+        ['car-police.glb', 30, -24, 2.1],
+        ['bike-city.glb', 26, 30, 1.4],
+      ],
+      desert_compound: [
+        ['cargo-truck-6x6.glb', 30, -24, 0.4],
+        ['mrap-4x4.glb', -32, 22, 1.9],
+        ['car-suv.glb', 24, 30, 2.8],
+      ],
+      neon_docks: [
+        ['car-race.glb', -28, -22, 0.2],
+        ['bike-motor.glb', 30, 26, 1.4],
+        ['car-sport.glb', -30, 26, 2.4],
+      ],
+      highland_ridge: [
+        ['car-suv.glb', 28, -28, 1.2],
+        ['bike-motor.glb', -26, 30, 0.5],
+        ['cargo-truck-6x6.glb', 32, 8, 2.0],
+      ],
+      sunken_foundry: [
+        ['car-police.glb', -30, -26, 0.9],
+        ['car-firetruck.glb', 28, 28, 1.7],
+        ['cargo-truck-6x6.glb', -28, 26, 2.5],
+        ['bike-city.glb', 30, -18, 0.3],
+      ],
+    };
+    for (const [path, x, z, rot] of spots[mapId] ?? []) {
+      const resolved = pickVehicleVariant(path, x, z);
+      const targetLen = vehicleFamilyForAnyFile(resolved)?.targetLen ?? 4.6;
+      this.placeStaticGlb(resolved, x, z, rot, { targetLen, collide: true });
+    }
   }
 
   /**
-   * Sector 09 showcase pass: real GLB military vehicles, trees and a
-   * container-prop cluster placed as static environment (collision + shots
-   * work; they are set dressing, not drivable).
+   * Sector 09 "Blackout" dressing pass — military-only set pieces placed as
+   * static environment (collision + shots work; armour is set dressing, not
+   * drivable). See docs/SECTOR09-LEVEL-DESIGN.md for the zone plan.
    */
   private placeSector09Props(): void {
-    // Armoured vehicles — real-world scale, parked as battlefield wrecks/cover.
-    this.placeStaticGlb('tank.glb', 16, -18, 0.6, { targetLen: 10.4 });
-    this.placeStaticGlb('apc.glb', -22, -12, -0.9, { targetLen: 8.0 });
-    this.placeStaticGlb('mrap-4x4.glb', 24, 14, 2.4, { targetLen: 7.5 });
-    this.placeStaticGlb('cargo-truck-6x6.glb', -14, 22, 0.2, { targetLen: 8.7 });
+    const prop = (
+      path: string,
+      x: number,
+      z: number,
+      rot: number,
+      opts: {
+        targetLen?: number;
+        targetHeight?: number;
+        collide?: boolean;
+        shadow?: boolean;
+        sink?: number;
+      } = {},
+    ) => this.placeStaticGlb(path, x, z, rot, opts);
 
-    // Detailed shipping container (proz) — storage-yard cluster.
-    this.placeStaticGlb('shipping-container-proz.glb', 8, 20, 0.15, { targetLen: 6.2 });
-    this.placeStaticGlb('shipping-container-proz.glb', 12.5, 21.5, 1.75, { targetLen: 6.2 });
-    this.placeStaticGlb('shipping-container-proz.glb', 10, 25, 0.15, { targetLen: 6.2 });
+    // --- D. VEHICLE DEPOT (north yard, z -44..-24) -------------------------
+    // Armoured vehicles staged hull-down in overlapping rows — cover, not a
+    // parade. Real GLBs from vechicle-models/ via the shared registry.
+    prop('tank.glb', -8, -31, 0.5, { targetLen: 10.4 });
+    prop('apc.glb', 3, -34, -0.7, { targetLen: 8.0 });
+    prop('mrap-4x4.glb', -14, -37, 2.2, { targetLen: 7.5 });
+    prop('cargo-truck-6x6.glb', 9, -39, 0.15, { targetLen: 8.7 });
+    prop('cargo-truck-6x6.glb', 15, -30, 1.35, { targetLen: 8.7 });
+    prop('apc.glb', -2, -26, 2.9, { targetLen: 8.0 });
 
-    // Trees — boundary/woodland belt, mixed species, non-uniform spacing.
-    const treeSpots: Array<[string, number, number, number]> = [
-      ['oak-tree.glb', -34, -30, 0.4], ['oak-tree.glb', -36, 8, 2.1], ['oak-tree.glb', 34, -34, 1.2],
-      ['birch-tree.glb', -30, 32, 0.9], ['birch-tree.glb', 30, 30, 2.6], ['birch-tree.glb', 36, 4, 1.7],
-      ['pine-tree.glb', -18, -36, 0.3], ['pine-tree.glb', 6, -38, 1.9], ['pine-tree.glb', 22, -36, 2.8],
-      ['pine-tree.glb', -38, -8, 1.1], ['pine-tree.glb', 38, -14, 0.6], ['pine-tree.glb', -8, 38, 2.2],
-      ['dead-tree.glb', 16, 34, 0.8], ['dead-tree.glb', -26, -20, 1.5], ['dead-tree.glb', 32, 18, 2.4],
+    // --- B. CONTAINER YARD — proz container props at lane junctions --------
+    prop('shipping-container-proz.glb', 10.5, 18.5, 0.15, { targetLen: 6.2 });
+    prop('shipping-container-proz.glb', 13.5, 20.0, 1.75, { targetLen: 6.2 });
+    prop('shipping-container-proz.glb', 12.0, 24.0, 0.15, { targetLen: 6.2 });
+    prop('shipping-container-proz.glb', -19, -8, 0.9, { targetLen: 6.2 });
+    prop('shipping-container-proz.glb', 19, 12, 2.6, { targetLen: 6.2 });
+
+    // --- A. CHECKPOINT & SERVICE ROAD dressing ------------------------------
+    // Jersey barriers + a burnt-out SUV wreck — signs of the fighting.
+    prop('street-road-barrier.glb', -7.5, 35.0, 0.2, { targetLen: 3.0 });
+    prop('street-road-barrier.glb', 8.0, 35.6, -0.35, { targetLen: 3.0 });
+    prop('street-road-barrier.glb', -16, 30.5, 1.2, { targetLen: 3.0 });
+    prop('street-road-barrier.glb', 17, 31.0, 2.0, { targetLen: 3.0 });
+    prop('mrap-4x4.glb', -21, 37.5, 1.9, { targetLen: 7.5 });
+    prop('cargo-truck-6x6.glb', 23, 22.0, 0.4, { targetLen: 8.7 });
+
+    // Utility poles along the west service road + yard edge.
+    prop('street-utility-pole.glb', -30, 12, 0.3, { targetHeight: 9 });
+    prop('street-utility-pole.glb', -32, -6, 0.3, { targetHeight: 9 });
+    prop('street-utility-pole.glb', 24, 24, 2.0, { targetHeight: 9 });
+    prop('street-utility-pole.glb', -12, 42, 0.9, { targetHeight: 9 });
+
+    // Port signage + waste.
+    prop('street-billboard.glb', -14, 27, 0.9, { targetHeight: 5 });
+    prop('street-dumpster.glb', 18, 15, 1.1, { targetLen: 3 });
+    prop('street-dumpster.glb', -24, -14, 2.4, { targetLen: 3 });
+
+    // --- Perimeter tree belt (corners only — industrial interior stays clear)
+    const trees: Array<[string, number, number, number]> = [
+      ['pine-tree.glb', -42, 42, 0.4], ['pine-tree.glb', 42, 42, 1.2],
+      ['oak-tree.glb', -42, -42, 2.1], ['dead-tree.glb', 42, -42, 0.8],
+      ['pine-tree.glb', -44, 4, 1.1], ['birch-tree.glb', 44, -18, 2.4],
+      ['round-bush.glb', -38, 24, 0.5], ['round-bush.glb', 38, 26, 1.9],
+      ['fern.glb', -36, -20, 1.1], ['fern.glb', 36, -26, 2.3],
     ];
-    for (const [path, x, z, rot] of treeSpots) {
-      this.placeStaticGlb(path, x, z, rot, { targetHeight: 7 + (Math.abs(x * 7 + z * 13) % 5), collide: true, sink: 0.18 });
-    }
-
-    // Understory + battlefield dressing.
-    const dressing: Array<[string, number, number, number, number?]> = [
-      // path, x, z, rotY, targetLen/height via opts below
-      ['round-bush.glb', -28, -26, 0.5], ['round-bush.glb', 28, -22, 1.9], ['round-bush.glb', -24, 18, 2.7],
-      ['round-bush.glb', 18, 28, 0.2], ['fern.glb', -32, 14, 1.1], ['fern.glb', 26, -30, 2.3],
-      ['fern.glb', -12, -34, 0.9], ['tree-stump.glb', 4, -30, 0.4], ['tree-stump.glb', -30, 4, 1.8],
-      ['abm-TerrainWalls01_Art.glb', -18, 8, 0.35], ['abm-TerrainWalls01_Art.glb', 20, -6, 1.2],
-      // Civilian vehicles — roadside wrecks and cover (stylized Kenney, kept
-      // to peripheral positions so they don't break the realistic read).
-      ['car-suv.glb', -8, -24, 0.5], ['car-suv.glb', 14, 26, 2.9],
-      ['car-police.glb', -26, -2, 1.4], ['car-sport.glb', 30, -20, 0.1],
-      ['car-firetruck.glb', 6, -14, 1.9], ['bike-motor.glb', -16, 26, 0.7],
-      ['bike-city.glb', 22, 8, 2.2], ['car-race.glb', 24, 24, 0.4],
-      // Carbon racing bike — heavier sport model, placed as a wreck near the yard.
-      ['bikes-carbon-racing-bike.glb', -6, 30, 1.3], ['bikes-carbon-racing-bike-custom-3.glb', 18, -24, 2.6],
-      // Extra container-yard props.
-      ['shipping-container-proz.glb', 14, 24, 0.9], ['shipping-container-proz.glb', 6, 27, 2.6],
-      // Residential block — real house models (vinish.dev, CC BY 4.0).
-      ['house-family-house.glb', -30, 12, 0.4], ['house-family-house.glb', -34, 22, 1.8],
-      ['house-modern-house.glb', 30, 26, 2.6], ['house-townhouses.glb', 33, 6, 0.1],
-      ['house-container-home.glb', 16, 32, 1.2],
-      // Street furniture / military dressing (vinish.dev street props, CC BY 4.0).
-      ['street-road-barrier.glb', -6, -20, 0.2], ['street-road-barrier.glb', 12, -16, 1.4],
-      ['street-utility-pole.glb', -20, -18, 0.3], ['street-utility-pole.glb', 26, 18, 2.0],
-      ['street-billboard.glb', -14, 30, 0.9], ['street-dumpster.glb', 20, -28, 1.1],
-    ];
-    for (const [path, x, z, rot] of dressing) {
-      const resolved = this.pickVehicleVariant(path, x, z);
-      const isVehicle =
-        resolved.startsWith('car-') ||
-        resolved.startsWith('bike-') ||
-        resolved.startsWith('bikes-');
-      const isTree = resolved.includes('tree') || resolved.includes('bush') || resolved.includes('fern') || resolved.includes('stump');
-      const isContainer = resolved.includes('container') && !resolved.includes('house');
-      const isWall = resolved.includes('TerrainWalls');
-      const isHouse = resolved.startsWith('house-');
-      const isPole = resolved.includes('utility-pole');
-      const isBillboard = resolved.includes('billboard');
-      const isStreet = resolved.startsWith('street-');
-      this.placeStaticGlb(resolved, x, z, rot, {
-        targetLen: isVehicle ? 4.6 : isHouse ? 13 : isContainer ? 6.2 : isWall ? 8 : isTree ? undefined : isStreet ? 3 : 2.2,
-        targetHeight: isTree ? 1.6 : isPole ? 9 : isBillboard ? 5 : undefined,
-        collide: true,
+    for (const [path, x, z, rot] of trees) {
+      prop(path, x, z, rot, {
+        targetHeight: path.includes('bush') || path.includes('fern') ? 1.4 : 8,
+        collide: path.includes('tree'),
+        sink: path.includes('tree') ? 0.18 : 0.05,
       });
     }
   }
@@ -815,6 +822,13 @@ export class World {
       grp.add(clone);
       grp.position.set(x, groundY, z);
       grp.rotation.y = rotY;
+      // Military GLBs with a separate Turret/Gun node get a yaw pivot so the
+      // turret can track the player (see update()).
+      const fam = vehicleFamilyForAnyFile(path);
+      if (fam?.turretPattern) {
+        const tp = attachTurretPivot(grp, fam.turretPattern);
+        if (tp) this.vehicleTurrets.push(tp);
+      }
       // Perf: only tall props cast shadows — small clutter roughly doubles
       // the shadow-pass draw calls for negligible visual gain.
       const castsShadow = scaledSize.y * scale > 1.6;
@@ -933,16 +947,20 @@ export class World {
     this.obstacles.length = 0;
     this.ramps.length = 0;
     this.raycastTargets.length = 0;
+    this.interactions.length = 0;
+    this.missionResetting = false;
     this.waypoints.length = 0;
     this.spawnPoints.length = 0;
     this.fireLights.length = 0;
     this.flickerLamps.length = 0;
     this.destructibleProps.length = 0;
+    this.missionEventCounts.clear();
     this.radarRotators.length = 0;
     this.vehicleWheels.length = 0;
     this.animatedBeacons.length = 0;
     this.windSocks.length = 0;
     this.patrolVehicle = null;
+    this.vehicleTurrets.length = 0;
     this.atmosphericPoints = null;
     this.drivableVehicles.length = 0;
     this.radiationFx.length = 0;
@@ -1348,8 +1366,8 @@ export class World {
     );
     this.drivableVehicles.push({
       id: this.drivableVehicles.length + 1,
-      group: bike1,
-      wheels: [],
+      group: bike1.group,
+      wheels: bike1.wheels,
       kind: 'bike',
       label: 'DIRT BIKE',
       halfX: 0.55,
@@ -1464,8 +1482,8 @@ export class World {
     );
     this.drivableVehicles.push({
       id: this.drivableVehicles.length + 1,
-      group: bike2,
-      wheels: [],
+      group: bike2.group,
+      wheels: bike2.wheels,
       kind: 'bike',
       label: 'DIRT BIKE',
       halfX: 0.55,
@@ -1598,8 +1616,8 @@ export class World {
     const bike3 = addTacticalMotorcycle(ctx, -9.5, -28.0, 2.55, 0x1f2937, 0xef4444);
     this.drivableVehicles.push({
       id: this.drivableVehicles.length + 1,
-      group: bike3,
-      wheels: [],
+      group: bike3.group,
+      wheels: bike3.wheels,
       kind: 'bike',
       label: 'DIRT BIKE',
       halfX: 0.55,
@@ -1610,22 +1628,30 @@ export class World {
   }
 
   // =========================================================================
-  // MAP 1: SECTOR 09 — DUSK YARD (Multi-Level Containers, Catwalks & Crane)
+  // MAP 1: SECTOR 09 — BLACKOUT (Industrial Port: Checkpoint, Container Yard,
+  // Warehouse, Vehicle Depot, Command Facility, LZ Extraction)
   // =========================================================================
+  /**
+   * SECTOR 09 — "BLACKOUT" industrial port (docs/SECTOR09-LEVEL-DESIGN.md).
+   * Zones: A/F checkpoint+LZ (south), B container yard (center),
+   * C warehouse (east), D vehicle depot (north), E command facility (NW).
+   */
   private buildDuskYard(): void {
-    const horizonColor = new THREE.Color(0x212836);
+    const horizonColor = new THREE.Color(0x0d1420);
     this.scene.background = horizonColor;
-    this.scene.fog = new THREE.FogExp2(0x212836, 0.014);
+    this.scene.fog = new THREE.FogExp2(0x0d1420, 0.016);
 
-    this.buildSkyDome(0x0b1120, 0x28324a, 0x6e473b, new THREE.Vector3(0.55, 0.22, -0.78), [1.0, 0.56, 0.28], 0.48);
-    const hemi = new THREE.HemisphereLight(0x7c97cc, 0x2b2522, 0.56);
+    this.buildSkyDome(0x070b14, 0x1d2940, 0x54382e, new THREE.Vector3(0.55, 0.16, -0.78), [1.0, 0.5, 0.24], 0.42);
+    const hemi = new THREE.HemisphereLight(0x6d84b8, 0x241f1c, 0.5);
     this.mapGroup.add(hemi);
-    this.setupKeyLight(0xffb574, 1.48, [36, 28, -24]);
-    this.addRimLight(0x38bdf8, 0.62, [-34, 18, 28]);
+    this.setupKeyLight(0xffa860, 1.25, [38, 22, -30]);
+    this.addRimLight(0x4a6fa5, 0.7, [-30, 20, 30]);
 
-    this.addVolumetricBeam(-10, 8.5, -18, 0.32, 0.22, 1.4, 5.2, 17, 0xffaa5c, 0.12);
-    this.addVolumetricBeam(11, 8.5, -24, 0.32, 0.22, 1.4, 5.0, 17, 0xffaa5c, 0.11);
-    this.addVolumetricBeam(28, 8.5, 2, 0.26, 0.2, 1.4, 5.0, 17, 0xffb366, 0.1);
+    // Blackout mood: most yard lighting is dead/flickering; only the
+    // checkpoint, depot strobes and LZ beacons stay hot.
+    this.addVolumetricBeam(-12, 8.5, 36, 0.3, 0.2, 1.4, 5.0, 15, 0xffaa5c, 0.14);
+    this.addVolumetricBeam(10, 8.5, 38, 0.3, 0.2, 1.4, 4.6, 15, 0xffaa5c, 0.12);
+    this.addVolumetricBeam(0, 8.5, -30, 0.26, 0.2, 1.4, 4.4, 13, 0xff8844, 0.08);
 
     const asphalt = createPolyHavenSet('asphalt', 42);
     const groundGeo = new THREE.PlaneGeometry(160, 160);
@@ -1636,31 +1662,14 @@ export class World {
       normalMap: asphalt.normalMap,
       roughnessMap: asphalt.roughnessMap,
       aoMap: asphalt.aoMap,
-      roughness: 0.94,
-      metalness: 0.04,
+      roughness: 0.95,
+      metalness: 0.03,
     });
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.receiveShadow = true;
     this.mapGroup.add(ground);
     this.raycastTargets.push(ground);
     this.mapDisposables.push(groundGeo, groundMat);
-
-    const stripeGeo = new THREE.PlaneGeometry(0.28, 36);
-    stripeGeo.rotateX(-Math.PI / 2);
-    const stripeMat = new THREE.MeshStandardMaterial({
-      color: 0xd99b26,
-      roughness: 0.85,
-      metalness: 0.05,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    this.mapDisposables.push(stripeGeo, stripeMat);
-    for (const x of [-4.5, 4.5]) {
-      const stripe = new THREE.Mesh(stripeGeo, stripeMat);
-      stripe.position.set(x, 0.025, 0);
-      stripe.receiveShadow = true;
-      this.mapGroup.add(stripe);
-    }
 
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x383e47, roughness: 0.48, metalness: 0.78 });
     const wornMetal = createPolyHavenSet('metal', 3);
@@ -1695,164 +1704,458 @@ export class World {
       roughness: 0.6,
       metalness: 0.55,
     });
+    // Corrugated warehouse cladding — cool galvanized steel.
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0x8d99a8,
+      map: wornMetal.map,
+      normalMap: wornMetal.normalMap,
+      roughnessMap: wornMetal.roughnessMap,
+      roughness: 0.58,
+      metalness: 0.62,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: 0x39424e,
+      map: wornMetal.map,
+      normalMap: wornMetal.normalMap,
+      roughnessMap: wornMetal.roughnessMap,
+      roughness: 0.72,
+      metalness: 0.5,
+    });
+    const skylightMat = new THREE.MeshStandardMaterial({
+      color: 0xbfd4e6,
+      emissive: 0x9fc4e8,
+      emissiveIntensity: 1.1,
+      roughness: 0.3,
+      metalness: 0.1,
+    });
     this.mapDisposables.push(
-      steelMat,
-      concreteMat,
-      trimMetalMat,
-      catwalkDeckMat,
-      hazardRailMat,
-      crateMat,
+      steelMat, concreteMat, trimMetalMat, catwalkDeckMat, hazardRailMat, crateMat,
+      wallMat, roofMat, skylightMat,
     );
 
-    // Warehouse canopy backstop & columns in North Restriction Area
-    this.addStaticBox(0, 4.2, -45, 56, 8.4, 1.2, concreteMat, true);
-    const colGeo = new THREE.BoxGeometry(0.55, 8.2, 0.55);
-    const beamGeo = new THREE.BoxGeometry(34, 0.55, 0.6);
-    const roofGeo = new THREE.BoxGeometry(36, 0.25, 21);
-    this.mapDisposables.push(colGeo, beamGeo, roofGeo);
-    for (const z of [-24, -33, -42]) {
-      for (const x of [-16, 16]) {
-        const col = new THREE.Mesh(colGeo, steelMat);
-        col.position.set(x, 4.1, z);
-        col.castShadow = true;
-        col.receiveShadow = true;
-        this.mapGroup.add(col);
-        this.raycastTargets.push(col);
-        this.obstacles.push({ minX: x - 0.35, maxX: x + 0.35, minZ: z - 0.35, maxZ: z + 0.35, maxY: 8.2 });
-      }
-      const truss = new THREE.Mesh(beamGeo, steelMat);
-      truss.position.set(0, 8.2, z);
-      truss.castShadow = true;
-      this.mapGroup.add(truss);
-    }
-    const roof = new THREE.Mesh(roofGeo, steelMat);
-    roof.position.set(0, 8.65, -33);
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    this.mapGroup.add(roof);
+    const ctx = this.createBuildContext();
 
-    this.buildGantryCrane(0, -16, steelMat);
+    // =========================================================================
+    // F + A. EXTRACTION LZ & SOUTH CHECKPOINT (z +28..+44)
+    // =========================================================================
+    addLandingHelipad(ctx, 0, 40, catwalkDeckMat, trimMetalMat);
 
-    // Shipping containers in Central Yard & Restriction Area (cleanly clear of Building, Forest & Helipad)
+    // Jersey-barrier chicane across the checkpoint approach — staggered so
+    // there is a central lane and two side lanes (cover both ways).
+    this.addConcreteBarrier(-9, 33.5, 0.15, concreteMat);
+    this.addConcreteBarrier(7, 34.2, -0.12, concreteMat);
+    this.addConcreteBarrier(-15, 35.0, 0.3, concreteMat);
+    this.addConcreteBarrier(13, 32.8, -0.28, concreteMat);
+    this.addConcreteBarrier(0, 30.5, 0, concreteMat);
+
+    // Guard booth — small hardened shelter east of the checkpoint lane.
+    const booth = (bx: number, y: number, bz: number, w: number, h: number, d: number) =>
+      this.addStaticBox(bx, y, bz, w, h, d, wallMat, true);
+    booth(16, 1.3, 38.5, 3.6, 2.6, 0.25);          // back
+    booth(14.2, 1.3, 37, 0.25, 2.6, 3.0);          // west side
+    booth(17.8, 1.3, 37, 0.25, 2.6, 3.0);          // east side
+    booth(14.8, 1.3, 35.5, 1.2, 2.6, 0.25);        // front-left of door
+    booth(17.2, 1.3, 35.5, 1.2, 2.6, 0.25);        // front-right of door
+    booth(16, 2.3, 35.5, 1.4, 0.6, 0.25);          // door header
+    this.addStaticBox(16, 2.72, 37, 4.0, 0.25, 3.4, roofMat, false);
+
+    // Checkpoint floodlights — the only fully-lit fixtures in the blackout.
+    this.addIndustrialLamp(-11, 38.5, 0, trimMetalMat, 0xffc27a, true);
+    this.addIndustrialLamp(11, 39.0, 0, trimMetalMat, 0xffc27a, false);
+    this.addIndustrialLamp(-22, 31.0, 0.9, trimMetalMat, 0xffb066, true);
+
+    // Sandbag-style cover around the LZ pad.
+    this.addCrateCluster(-8.5, 38.5, true, crateMat, trimMetalMat);
+    this.addCrateCluster(9.0, 36.5, false, crateMat, trimMetalMat);
+    this.addDestructibleWoodCrate(-6.5, 42.5);
+    this.addDestructibleWoodCrate(7.5, 41.0);
+
+    // Guard towers overlooking the checkpoint and both depot approaches.
+    this.addWatchtower(-40, 34, steelMat, catwalkDeckMat, concreteMat);
+    this.addWatchtower(40, 34, steelMat, catwalkDeckMat, concreteMat);
+    this.addWatchtower(-40, -32, steelMat, catwalkDeckMat, concreteMat);
+    this.addWatchtower(40, -30, steelMat, catwalkDeckMat, concreteMat);
+
+    // =========================================================================
+    // B. CONTAINER YARD (x -18..18, z -14..28)
+    // =========================================================================
     const containerMats = [
       this.makeContainerMaterial([138, 52, 42], 301),
       this.makeContainerMaterial([64, 82, 62], 302),
       this.makeContainerMaterial([166, 118, 42], 303),
       this.makeContainerMaterial([56, 74, 96], 304),
+      this.makeContainerMaterial([96, 96, 92], 305),
     ];
-    const containers = [
-      { x: -12, y: 0, z: 12, rotY: 0, matIdx: 0 },
-      { x: 12, y: 0, z: 12, rotY: 0, matIdx: 3 },
-      { x: -12, y: 2.9, z: 12, rotY: 0.04, matIdx: 2 },
-      { x: -7, y: 0, z: -1, rotY: Math.PI / 2, matIdx: 1 },
-      { x: 8, y: 0, z: -2, rotY: Math.PI / 2, matIdx: 0 },
-      { x: -11, y: 0, z: -13, rotY: Math.PI / 2, matIdx: 2 },
-      { x: 11, y: 0, z: -14, rotY: Math.PI / 2, matIdx: 1 },
-      { x: 0, y: 0, z: -36, rotY: Math.PI / 2, matIdx: 0 },
-      { x: 0, y: 2.9, z: -36, rotY: Math.PI / 2 - 0.03, matIdx: 3 },
-      { x: -24, y: 0, z: -30, rotY: 0, matIdx: 1 },
-      { x: 24, y: 0, z: -30, rotY: 0, matIdx: 2 },
+    const containers: Array<{ x: number; y: number; z: number; rotY: number; matIdx: number }> = [
+      // North wall row (backs onto the depot fence)
+      { x: -12.4, y: 0, z: -13, rotY: Math.PI / 2, matIdx: 0 },
+      { x: -6.2, y: 0, z: -13, rotY: Math.PI / 2, matIdx: 3 },
+      { x: 0, y: 0, z: -13, rotY: Math.PI / 2, matIdx: 2 },
+      { x: 6.2, y: 0, z: -13, rotY: Math.PI / 2, matIdx: 1 },
+      { x: 12.4, y: 0, z: -13, rotY: Math.PI / 2, matIdx: 4 },
+      // Staggered second rank — breaks sight lines, leaves side lanes
+      { x: -9.3, y: 0, z: -8, rotY: Math.PI / 2, matIdx: 1 },
+      { x: -3.1, y: 0, z: -8, rotY: Math.PI / 2, matIdx: 0 },
+      { x: 3.1, y: 0, z: -8, rotY: Math.PI / 2, matIdx: 3 },
+      { x: 9.3, y: 0, z: -8, rotY: Math.PI / 2, matIdx: 2 },
+      // Double-stack block mid-yard (strongpoint)
+      { x: -6, y: 0, z: -2, rotY: Math.PI / 2, matIdx: 4 },
+      { x: -6, y: 2.9, z: -2, rotY: Math.PI / 2 - 0.03, matIdx: 0 },
+      // South row facing the checkpoint
+      { x: -10, y: 0, z: 16, rotY: Math.PI / 2, matIdx: 2 },
+      { x: 0, y: 0, z: 16, rotY: Math.PI / 2, matIdx: 1 },
+      { x: 10, y: 0, z: 16, rotY: Math.PI / 2, matIdx: 0 },
+      // West column stack (long axis Z)
+      { x: -17, y: 0, z: -5, rotY: 0, matIdx: 3 },
+      { x: -17, y: 0, z: 1.5, rotY: 0, matIdx: 0 },
+      { x: -17, y: 2.9, z: 1.5, rotY: 0.04, matIdx: 2 },
+      { x: -17, y: 0, z: 8, rotY: 0, matIdx: 1 },
+      // East column stack
+      { x: 17, y: 0, z: -6, rotY: 0, matIdx: 4 },
+      { x: 17, y: 0, z: 0, rotY: 0, matIdx: 2 },
+      { x: 17, y: 0, z: 6, rotY: 0, matIdx: 0 },
+      { x: 17, y: 2.9, z: 0, rotY: -0.04, matIdx: 3 },
     ];
     for (const c of containers) {
       this.addShippingContainer(c.x, c.y, c.z, c.rotY, containerMats[c.matIdx], trimMetalMat);
     }
 
-    // Elevated Steel Catwalks & Sloped Ramps onto container roofs
+    // Gantry crane spanning the yard's north lane — legs at x=±11, walkable
+    // span overhead (covered fighting lane beneath).
+    this.buildGantryCrane(0, -10, steelMat);
+
+    // Elevated catwalks onto container roofs (two, west + east).
     this.addStaticBox(15.2, 2.75, 12.0, 3.2, 0.3, 4.2, catwalkDeckMat, true);
     this.addStaticBox(16.6, 1.35, 13.9, 0.28, 2.7, 0.28, steelMat, true);
     this.addStaticBox(16.6, 1.35, 10.1, 0.28, 2.7, 0.28, steelMat, true);
     this.addSlopedRamp({
-      centerX: 15.2,
-      centerZ: 18.6,
-      width: 2.6,
-      length: 8.6,
-      lowY: 0,
-      highY: 2.9,
-      axis: 'z',
-      dir: -1,
-      mat: catwalkDeckMat,
-      railMat: hazardRailMat,
-      withRails: true,
+      centerX: 15.2, centerZ: 18.6, width: 2.6, length: 8.6,
+      lowY: 0, highY: 2.9, axis: 'z', dir: -1,
+      mat: catwalkDeckMat, railMat: hazardRailMat, withRails: true,
+    });
+    this.addStaticBox(-13.5, 2.75, -4.0, 3.0, 0.3, 3.6, catwalkDeckMat, true);
+    this.addSlopedRamp({
+      centerX: -13.5, centerZ: 1.4, width: 2.4, length: 7.0,
+      lowY: 0, highY: 2.9, axis: 'z', dir: -1,
+      mat: catwalkDeckMat, railMat: hazardRailMat, withRails: true,
     });
 
+    // Yard cover & battlefield dressing.
     const barriers = [
-      { x: -3.2, z: 16.5, rotY: 0.12 },
-      { x: 3.4, z: 16.0, rotY: -0.1 },
-      { x: 0, z: 5.5, rotY: 0 },
-      { x: -15, z: -6, rotY: Math.PI / 2 },
-      { x: 15, z: -6, rotY: Math.PI / 2 },
-      { x: -7, z: -31, rotY: 0 },
-      { x: 7, z: -31, rotY: 0 },
+      { x: -3.2, z: 20.5, rotY: 0.12 },
+      { x: 3.4, z: 20.0, rotY: -0.1 },
+      { x: -14, z: -11, rotY: Math.PI / 2 },
+      { x: 14, z: -11, rotY: Math.PI / 2 },
+      { x: -8, z: 24, rotY: 0.4 },
+      { x: 8, z: 24.5, rotY: -0.4 },
     ];
     for (const b of barriers) {
       this.addConcreteBarrier(b.x, b.z, b.rotY, concreteMat);
     }
-
     const crateClusters = [
-      { x: -5.5, z: 9.5, stacked: true },
-      { x: 6.2, z: 9.2, stacked: false },
-      { x: -2.2, z: -9.5, stacked: false },
-      { x: 3.0, z: -10.2, stacked: true },
-      { x: -16, z: -34, stacked: true },
-      { x: 16, z: -34, stacked: false },
+      { x: -4, z: 6, stacked: true },
+      { x: 4.5, z: -5, stacked: false },
+      { x: -11, z: 13, stacked: false },
+      { x: 11, z: -4, stacked: true },
+      { x: 0, z: 22, stacked: false },
+      { x: -15, z: -16, stacked: true },
+      { x: 15, z: 20, stacked: false },
     ];
     for (const cl of crateClusters) {
       this.addCrateCluster(cl.x, cl.z, cl.stacked, crateMat, trimMetalMat);
     }
 
-    this.addIndustrialLamp(-17, 19, Math.PI * 0.25, trimMetalMat, 0xffa448, true);
-    this.addIndustrialLamp(17, 19, -Math.PI * 0.25, trimMetalMat, 0xffa448, false);
-    this.addIndustrialLamp(0, -33, 0, trimMetalMat, 0xffa448, true);
+    // Work lights — most are dead or flickering under blackout.
+    this.addIndustrialLamp(-14, 20, Math.PI * 0.25, trimMetalMat, 0xffa448, true);
+    this.addIndustrialLamp(14, 20, -Math.PI * 0.25, trimMetalMat, 0xffa448, false);
+    this.addIndustrialLamp(0, -17, 0, trimMetalMat, 0xffa448, true);
+    this.addIndustrialLamp(-16, -15, 0.9, trimMetalMat, 0xff9a3c, false);
+    this.addIndustrialLamp(16, -15, -0.9, trimMetalMat, 0xff9a3c, true);
 
-    this.addHazardBarrel(-7.5, 17, 0);
-    this.addHazardBarrel(8.5, -7, 1.7);
-    this.addHazardBarrel(-14, -30, 3.4);
+    this.addHazardBarrel(-5.5, 17, 0);
+    this.addHazardBarrel(13, 5, 1.7);
+    this.addHazardBarrel(-15, -12, 3.4);
+    this.addExplosiveBarrel(5, -1);
+    this.addExplosiveBarrel(-8, -10);
+    this.addExplosiveBarrel(14, 18);
+    this.registerMissionFuelCache('cache-a', -12, 22);
+    this.registerMissionFuelCache('cache-b', 12, 22);
+    this.registerMissionFuelCache('cache-c', 0, 26);
+    this.registerMissionInteraction('comms-array', -31, -8);
+    this.addDestructibleWoodCrate(-9, 18);
+    this.addDestructibleWoodCrate(9, 18);
+    this.addDestructibleWoodCrate(-24, 4);
+    this.addDestructibleWoodCrate(24, -8);
 
-    this.addDestructibleWoodCrate(-9.5, 18.0);
-    this.addDestructibleWoodCrate(9.5, 18.0);
-    this.addDestructibleWoodCrate(-28, -2.5); // inside Building Zone!
-    this.addDestructibleWoodCrate(21, -2);
-    this.addExplosiveBarrel(-3.8, 1.5);
-    this.addExplosiveBarrel(13.0, -7.5);
-    this.addExplosiveBarrel(0, -24.5);
+    // =========================================================================
+    // C. WAREHOUSE (east, x 19..45, z -12..8)
+    // =========================================================================
+    this.addWarehouseShell({
+      cx: 32,
+      cz: -2,
+      wallMat,
+      roofMat,
+      trimMat: trimMetalMat,
+      concreteMat,
+      crateMat,
+      skylightMat,
+    });
 
-    this.buildSharedZonesAndVehicles('dusk_yard', {
+    // =========================================================================
+    // D. VEHICLE DEPOT (north, z -44..-24) — fence line + canopy + fuel spill
+    // =========================================================================
+    addRestrictionPerimeter(ctx, -20, trimMetalMat, concreteMat);
+
+    // Maintenance canopy over the vehicle staging rows.
+    const canopyColGeo = new THREE.BoxGeometry(0.55, 5.0, 0.55);
+    const canopyBeamGeo = new THREE.BoxGeometry(15, 0.55, 0.6);
+    const canopyRoofGeo = new THREE.BoxGeometry(16, 0.25, 12);
+    this.mapDisposables.push(canopyColGeo, canopyBeamGeo, canopyRoofGeo);
+    for (const z of [-28, -33, -38]) {
+      for (const x of [-7, 7]) {
+        const col = new THREE.Mesh(canopyColGeo, steelMat);
+        col.position.set(x, 2.5, z);
+        col.castShadow = true;
+        col.receiveShadow = true;
+        this.mapGroup.add(col);
+        this.raycastTargets.push(col);
+        this.obstacles.push({ minX: x - 0.35, maxX: x + 0.35, minZ: z - 0.35, maxZ: z + 0.35, maxY: 5.0 });
+      }
+      const truss = new THREE.Mesh(canopyBeamGeo, steelMat);
+      truss.position.set(0, 5.0, z);
+      truss.castShadow = true;
+      this.mapGroup.add(truss);
+    }
+    const depotRoof = new THREE.Mesh(canopyRoofGeo, roofMat);
+    depotRoof.position.set(0, 5.35, -33);
+    depotRoof.castShadow = true;
+    depotRoof.receiveShadow = true;
+    this.mapGroup.add(depotRoof);
+    this.raycastTargets.push(depotRoof);
+
+    // Fuel-vapour spill corner (matches RADIATION_ZONES.dusk_yard).
+    this.addHazardBarrel(16, -43, 0.6);
+    this.addHazardBarrel(19, -41, 2.2);
+    this.addHazardBarrel(15, -40, 4.0);
+    this.addExplosiveBarrel(17, -44);
+    this.addCrateCluster(-16, -42, true, crateMat, trimMetalMat);
+    this.addCrateCluster(4, -42, false, crateMat, trimMetalMat);
+    this.addDestructibleWoodCrate(-10, -30);
+    this.addDestructibleWoodCrate(12, -35);
+
+    // Depot work light — cold strobe over the staging rows.
+    this.addIndustrialLamp(0, -33, Math.PI, trimMetalMat, 0xa8c4ff, false);
+
+    // =========================================================================
+    // E. COMMAND FACILITY (west strip, x -44..-20, z -16..0) — south of the
+    // depot fence so it stays accessible from the service road.
+    // =========================================================================
+    addEnterableTacticalBuilding(ctx, {
+      centerX: -31,
+      centerZ: -8,
       wallMat: concreteMat,
       roofMat: catwalkDeckMat,
       trimMat: trimMetalMat,
       rampMat: catwalkDeckMat,
-      barrierMat: concreteMat,
+      accentColorHex: 0x38bdf8,
+      addSlopedRamp: (cfg) => this.addSlopedRamp(cfg),
     });
 
+    // Comms antenna mast beside the facility.
+    const mastGeo = new THREE.CylinderGeometry(0.09, 0.16, 9.5, 8);
+    const mast = new THREE.Mesh(mastGeo, trimMetalMat);
+    mast.position.set(-39, 4.75, -13);
+    mast.castShadow = true;
+    this.mapGroup.add(mast);
+    this.raycastTargets.push(mast);
+    this.mapDisposables.push(mastGeo);
+    this.obstacles.push({ minX: -39.3, maxX: -38.7, minZ: -13.3, maxZ: -12.7, maxY: 9.5 });
+    for (const ay of [6.5, 8.0]) {
+      const armGeo = new THREE.BoxGeometry(2.2, 0.07, 0.07);
+      const arm = new THREE.Mesh(armGeo, trimMetalMat);
+      arm.position.set(-39, ay, -13);
+      this.mapGroup.add(arm);
+      this.mapDisposables.push(armGeo);
+    }
+    this.addCrateCluster(-23, -8, true, crateMat, trimMetalMat);
+    this.addDestructibleWoodCrate(-24, -12);
+
+    // =========================================================================
+    // WEST SERVICE ROAD (x -44..-20, z -16..+20) — kept mostly clear for the
+    // patrol loop; a wrecked truck and barriers sell the recent fighting.
+    // =========================================================================
+    this.addConcreteBarrier(-28, 8, Math.PI / 2, concreteMat);
+    this.addConcreteBarrier(-39, -4, Math.PI / 2, concreteMat);
+    this.addCrateCluster(-36, 14, false, crateMat, trimMetalMat);
+    this.addDestructibleWoodCrate(-22, -12);
+
+    // =========================================================================
+    // Drivable vehicles & patrol (replaces buildSharedZonesAndVehicles)
+    // =========================================================================
+    const suv = addTacticalVehicle(ctx, {
+      x: -20, z: 24, rotY: -0.4, variant: 'suv',
+      bodyColorHex: 0x374151, accentColorHex: 0xf59e0b, beaconColorHex: 0xf59e0b,
+    });
+    if (suv.collider) {
+      this.drivableVehicles.push({
+        id: this.drivableVehicles.length + 1,
+        group: suv.group, wheels: suv.wheels, kind: 'car',
+        label: 'TACTICAL SUV', halfX: 1.1, halfZ: 2.2,
+        obstacle: suv.collider, occupied: false,
+      });
+    }
+    const depotTruck = addTacticalVehicle(ctx, {
+      x: -10, z: -22.5, rotY: Math.PI + 0.2, variant: 'pickup',
+      bodyColorHex: 0x1f2937, accentColorHex: 0xef4444, beaconColorHex: 0xef4444,
+    });
+    if (depotTruck.collider) {
+      this.drivableVehicles.push({
+        id: this.drivableVehicles.length + 1,
+        group: depotTruck.group, wheels: depotTruck.wheels, kind: 'car',
+        label: 'DEPOT PICKUP', halfX: 1.1, halfZ: 2.2,
+        obstacle: depotTruck.collider, occupied: false,
+      });
+    }
+
+    // Live patrol pickup on the yard's south service road.
+    const patrol = addTacticalVehicle(ctx, {
+      x: -24, z: 28.5, rotY: Math.PI / 2, variant: 'pickup',
+      bodyColorHex: 0x374151, accentColorHex: 0xf59e0b, beaconColorHex: 0xf59e0b,
+      registerStaticCollision: false,
+    });
+    const patrolBox: AABB2D = { minX: -26.2, maxX: -21.8, minZ: 27.4, maxZ: 29.6, minY: 0, maxY: 1.9 };
+    this.obstacles.push(patrolBox);
+    this.patrolVehicle = {
+      group: patrol.group, wheels: patrol.wheels, collider: patrolBox,
+      dir: 1, speed: 4.8, x: -24, z: 28.5, minX: -32, maxX: 32,
+    };
+
+    // =========================================================================
+    // Perimeter, skyline, atmosphere, spawns
+    // =========================================================================
     this.buildPerimeterWalls(concreteMat, trimMetalMat);
-    this.buildDistantSkyline(0x1a202c);
-    this.buildAtmosphericParticles('embers', 110, 0xffb366, 0.14, 0.55);
+    this.buildDistantSkyline(0x141b28);
+    this.buildAtmosphericParticles('embers', 90, 0xff9a5c, 0.13, 0.5);
 
     this.waypoints.push(
-      new THREE.Vector3(0, 0, 14),
-      new THREE.Vector3(-12, 0, 5),
-      new THREE.Vector3(12, 0, 5),
-      new THREE.Vector3(0, 0, -6),
-      new THREE.Vector3(-17, 0, -10),
-      new THREE.Vector3(17, 0, -10),
-      new THREE.Vector3(-25, 0, -1),
-      new THREE.Vector3(27, 0, 1),
-      new THREE.Vector3(-10, 0, -25),
-      new THREE.Vector3(10, 0, -25),
-      new THREE.Vector3(0, 0, -32),
+      new THREE.Vector3(0, 0, 24),
+      new THREE.Vector3(-10, 0, 8),
+      new THREE.Vector3(10, 0, 8),
+      new THREE.Vector3(0, 0, -4),
+      new THREE.Vector3(-15, 0, -10),
+      new THREE.Vector3(15, 0, -10),
+      new THREE.Vector3(-12, 0, 20),
+      new THREE.Vector3(12, 0, 22),
+      new THREE.Vector3(30, 0, -2),
+      new THREE.Vector3(38, 0, -6),
+      new THREE.Vector3(-6, 0, -30),
+      new THREE.Vector3(6, 0, -36),
+      new THREE.Vector3(-30, 0, -6),
+      new THREE.Vector3(-36, 0, -12),
+      new THREE.Vector3(-28, 0, 4),
+      new THREE.Vector3(-34, 0, -8),
     );
     this.spawnPoints.push(
-      new THREE.Vector3(-16, 0, -26),
-      new THREE.Vector3(16, 0, -26),
-      new THREE.Vector3(0, 0, -32),
-      new THREE.Vector3(-17, 0, -8),
-      new THREE.Vector3(18, 0, -8),
-      new THREE.Vector3(-25, 0, 2),
-      new THREE.Vector3(27, 0, 4),
-      new THREE.Vector3(-10, 0, -38),
-      new THREE.Vector3(10, 0, -38),
+      new THREE.Vector3(-9, 0, 31),
+      new THREE.Vector3(9, 0, 31),
+      new THREE.Vector3(-13, 0, 10),
+      new THREE.Vector3(13, 0, 10),
+      new THREE.Vector3(24, 0, 0),
+      new THREE.Vector3(40, 0, 4),
+      new THREE.Vector3(-5, 0, -27),
+      new THREE.Vector3(7, 0, -35),
+      new THREE.Vector3(-28, 0, -2),
+      new THREE.Vector3(-35, 0, -12),
+      new THREE.Vector3(-28, 0, 6),
     );
   }
+
+  /**
+   * Sector 09 warehouse — clear-span industrial building (east zone).
+   * Corrugated walls, three vehicle bays on the west face, personnel door on
+   * the south face, interior columns, skylight strips, rack shelving and a
+   * small office nook. All geometry via addStaticBox so collision, raycasts
+   * and shadows behave like the rest of the map.
+   */
+  private addWarehouseShell(opts: {
+    cx: number;
+    cz: number;
+    wallMat: THREE.Material;
+    roofMat: THREE.Material;
+    trimMat: THREE.Material;
+    concreteMat: THREE.Material;
+    crateMat: THREE.Material;
+    skylightMat: THREE.Material;
+  }): void {
+    const { cx, cz, wallMat, roofMat, trimMat, concreteMat, crateMat, skylightMat } = opts;
+    const W = 26;   // x extent: cx±13
+    const D = 20;   // z extent: cz±10
+    const H = 6;    // wall height
+    const T = 0.4;  // wall thickness
+
+    // Concrete apron (visual only — flush with ground, no collision step).
+    this.addStaticBox(cx, 0.045, cz, W + 0.6, 0.09, D + 0.6, concreteMat, false);
+
+    const box = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, col = true) =>
+      this.addStaticBox(x, y, z, w, h, d, mat, col);
+
+    // North & east walls — solid.
+    box(cx, H / 2, cz - D / 2, W, H, T, wallMat);
+    box(cx + W / 2 - T / 2, H / 2, cz, T, H, D, wallMat);
+
+    // South wall — solid except a 1.8 m personnel door at cx.
+    const doorW = 1.8;
+    const sideW = (W - doorW) / 2;
+    box(cx - doorW / 2 - sideW / 2, H / 2, cz + D / 2 - T / 2, sideW, H, T, wallMat);
+    box(cx + doorW / 2 + sideW / 2, H / 2, cz + D / 2 - T / 2, sideW, H, T, wallMat);
+    box(cx, (H + 4.2) / 2, cz + D / 2 - T / 2, doorW + 0.4, H - 4.2, T, wallMat);
+
+    // West-wall piers between the three vehicle bays (≈1.55 m each).
+    const westX = cx - W / 2 + T / 2;
+    box(westX, 0.55, cz, T, 1.1, D, wallMat);              // sill band
+    box(westX, 5.3, cz, T, 1.4, D, wallMat);               // header band (4.6..6)
+    for (const pz of [-9.225, -3.075, 3.075, 9.225]) {
+      box(westX, 2.85, cz + pz, T, 3.5, 1.7, wallMat);
+    }
+
+    // Interior columns.
+    for (const px of [-6.5, 6.5]) {
+      for (const pz of [-7, 7]) {
+        box(cx + px, H / 2, cz + pz, 0.5, H, 0.5, trimMat);
+      }
+    }
+
+    // Roof slab + parapet + skylight strips.
+    box(cx, H + 0.15, cz, W + 0.8, 0.3, D + 0.8, roofMat, false);
+    box(cx, H + 0.5, cz - D / 2 - 0.2, W + 0.8, 0.5, 0.25, trimMat, false);
+    box(cx, H + 0.5, cz + D / 2 + 0.2, W + 0.8, 0.5, 0.25, trimMat, false);
+    for (const sz of [-5, 0, 5]) {
+      box(cx - 3, H + 0.34, cz + sz, 7, 0.1, 1.1, skylightMat, false);
+      box(cx + 7, H + 0.34, cz + sz, 5, 0.1, 1.1, skylightMat, false);
+    }
+
+    // Interior: rack shelving rows along the north wall.
+    for (const rx of [-8, -2, 4]) {
+      box(cx + rx, 1.2, cz - 8.6, 5.2, 2.4, 0.9, trimMat);
+      box(cx + rx + 2.4, 0.5, cz - 7.6, 1.1, 1.0, 0.8, crateMat, false);
+    }
+    // Office nook in the NE corner.
+    box(cx + 9.5, 1.65, cz - 8.2, 0.15, 3.3, 3.4, wallMat);
+    box(cx + 11.5, 1.65, cz - 6.6, 2.4, 3.3, 0.15, wallMat);
+    box(cx + 10.4, 0.78, cz - 7.4, 1.6, 0.12, 0.9, trimMat, false); // desk
+    // Work lamps: two warm interior points + emissive ceiling strips.
+    const stripMat = new THREE.MeshStandardMaterial({
+      color: 0xffd9a0, emissive: 0xffc98a, emissiveIntensity: 2.0, roughness: 0.3,
+    });
+    this.mapDisposables.push(stripMat);
+    for (const [lx, lz] of [[cx - 5, cz - 3], [cx + 5, cz + 4]] as Array<[number, number]>) {
+      box(lx, H - 0.15, lz, 2.4, 0.08, 0.35, stripMat, false);
+      const pl = new THREE.PointLight(0xffc98a, 5.5, 17, 1.8);
+      pl.position.set(lx, H - 0.7, lz);
+      this.mapGroup.add(pl);
+    }
+  }
+
 
   // =========================================================================
   // MAP 2: ARCTIC OUTPOST — BLIZZARD (Radar Domes, Snowbanks/Ramps & Bunkers)
@@ -2810,6 +3113,57 @@ export class World {
     });
   }
 
+  registerMissionFuelCache(id: string, x: number, z: number): void {
+    if (this.destructibleProps.some((p) => p.missionId === id)) return;
+    this.addExplosiveBarrel(x, z);
+    const prop = this.destructibleProps[this.destructibleProps.length - 1];
+    prop.missionId = id;
+    prop.authoredMissionId = id;
+    this.missionEventCounts.set(id, 0);
+  }
+
+  registerMissionInteraction(id: string, x: number, z: number): void {
+    if (this.interactions.some((item) => item.id === id)) return;
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x596879, roughness: 0.78, metalness: 0.35 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.25, 0.35), mat);
+    body.position.y = 0.625;
+    body.castShadow = true;
+    group.add(body);
+    const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.03), new THREE.MeshBasicMaterial({ color: 0x43d39e }));
+    indicator.position.set(0, 0.9, 0.19);
+    group.add(indicator);
+    this.mapGroup.add(group);
+    this.interactions.push({ id, position: new THREE.Vector3(x, 0.6, z), radius: 2.5, mesh: body });
+    this.mapDisposables.push(mat, body.geometry, indicator.geometry, indicator.material as THREE.Material);
+  }
+
+  destroyMissionCache(id: string, damage: number): PropDamageOutcome | null {
+    const prop = this.destructibleProps.find((p) => p.authoredMissionId === id);
+    return prop ? this.damageProp(prop.hitMesh, damage) : null;
+  }
+
+  getMissionEventCount(id: string): number { return this.missionEventCounts.get(id) ?? 0; }
+
+  getMissionTargetPosition(id: string): { x: number; z: number } | null {
+    const prop = this.destructibleProps.find((item) => item.authoredMissionId === id && item.alive);
+    return prop ? { x: prop.position.x, z: prop.position.z } : null;
+  }
+
+  canInteract(id: string, player: THREE.Vector3, encounterClear: boolean): { available: boolean; inRange: boolean; lineOfSight: boolean } {
+    const target = this.interactions.find((item) => item.id === id);
+    if (!target) return { available: false, inRange: false, lineOfSight: false };
+    const dx = target.position.x - player.x; const dz = target.position.z - player.z;
+    const distance = Math.hypot(dx, dz);
+    const inRange = distance <= target.radius;
+    if (!inRange || !encounterClear) return { available: false, inRange, lineOfSight: false };
+    const raycaster = new THREE.Raycaster(new THREE.Vector3(player.x, player.y + 1.45, player.z), new THREE.Vector3(dx, target.position.y - (player.y + 1.45), dz).normalize(), 0, distance);
+    const blockers = raycaster.intersectObjects(this.raycastTargets, false).filter((hit) => hit.object !== target.mesh && hit.object.visible);
+    const lineOfSight = blockers.length === 0 || blockers[0].distance >= distance - 0.2;
+    return { available: lineOfSight, inRange, lineOfSight };
+  }
+
   damageProp(object: THREE.Object3D, damage: number): PropDamageOutcome | null {
     const propId = object.userData?.propId as number | undefined;
     if (!propId) return null;
@@ -2825,6 +3179,22 @@ export class World {
         explosionRadius: 0,
         explosionDamage: 0,
       };
+    }
+
+    if (prop.missionId) {
+      const id = prop.missionId;
+      prop.missionId = undefined;
+      prop.alive = false;
+      prop.group.visible = false;
+      prop.obstacle.maxY = -10;
+      const targetIndex = this.raycastTargets.indexOf(prop.hitMesh);
+      if (targetIndex >= 0) this.raycastTargets.splice(targetIndex, 1);
+      this.triggerExplosionFX(prop.position);
+      if (!this.missionResetting) {
+        this.missionEventCounts.set(id, (this.missionEventCounts.get(id) ?? 0) + 1);
+        this.onMissionTargetDestroyed?.(id);
+      }
+      return { destroyed: true, kind: 'barrel', position: prop.position, explosionRadius: 8.2, explosionDamage: 145 };
     }
 
     prop.alive = false;
@@ -2861,6 +3231,25 @@ export class World {
       explosionRadius: 8.2,
       explosionDamage: 145,
     };
+  }
+
+  private onMissionTargetDestroyed: ((id: string) => void) | null = null;
+  private missionResetting = false;
+  setMissionTargetDestroyedHandler(handler: ((id: string) => void) | null): void { this.onMissionTargetDestroyed = handler; }
+
+  restoreMissionTargets(ids: readonly string[]): void {
+    this.missionResetting = true;
+    for (const prop of this.destructibleProps) {
+      if (!prop.authoredMissionId || !ids.includes(prop.authoredMissionId)) continue;
+      prop.missionId = prop.authoredMissionId;
+      prop.hp = 18;
+      prop.alive = true;
+      prop.group.visible = true;
+      prop.obstacle.maxY = 1.18;
+      if (!this.raycastTargets.includes(prop.hitMesh)) this.raycastTargets.push(prop.hitMesh);
+    }
+    for (const item of this.interactions) item.mesh.visible = true;
+    this.missionResetting = false;
   }
 
   damagePropsInRadius(origin: THREE.Vector3, radius: number, maxDamage: number): PropDamageOutcome[] {
@@ -4117,7 +4506,12 @@ export class World {
     this.activeGrenades.length = 0;
   }
 
-  update(dt: number, elapsed: number, onFragDetonate?: (evt: FragDetonationEvent) => void): void {
+  update(
+    dt: number,
+    elapsed: number,
+    onFragDetonate?: (evt: FragDetonationEvent) => void,
+    playerPos?: THREE.Vector3,
+  ): void {
     for (let i = 0; i < this.fireLights.length; i++) {
       const fl = this.fireLights[i];
       fl.light.intensity =
@@ -4190,6 +4584,22 @@ export class World {
       const wheelAngularVel = (pv.speed / 0.42) * dt;
       for (let w = 0; w < pv.wheels.length; w++) {
         pv.wheels[w].rotation.x += wheelAngularVel;
+      }
+    }
+
+    // Static military vehicles: yaw the turret/gun assembly toward the
+    // player when in range. Pivot.rotation.y is a world-yaw offset from the
+    // rest pose captured at attach time.
+    if (playerPos && this.vehicleTurrets.length > 0) {
+      const tp = new THREE.Vector3();
+      for (const t of this.vehicleTurrets) {
+        t.pivot.getWorldPosition(tp);
+        const dx = playerPos.x - tp.x;
+        const dz = playerPos.z - tp.z;
+        if (dx * dx + dz * dz > 90 * 90) continue;
+        const target = wrapAngle(Math.atan2(dx, dz) - t.restWorldYaw);
+        const k = 1 - Math.exp(-3.2 * dt);
+        t.pivot.rotation.y += wrapAngle(target - t.pivot.rotation.y) * k;
       }
     }
 

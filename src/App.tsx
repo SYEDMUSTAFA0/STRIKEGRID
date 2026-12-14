@@ -91,6 +91,12 @@ const INITIAL_LEVEL = (() => {
   return Number.isFinite(p) && p >= 1 ? Math.min(8, Math.floor(p)) : 1;
 })();
 
+const INITIAL_MISSION = (() => {
+  if (typeof window === 'undefined') return null;
+  const m = new URLSearchParams(window.location.search).get('mission');
+  return m && m.startsWith('op_blackout') ? (m as GameSettings['missionId']) : null;
+})();
+
 const INITIAL_HUD: HudSnapshot = {
   phase: 'title',
   mapId: INITIAL_MAP,
@@ -123,6 +129,7 @@ const INITIAL_HUD: HudSnapshot = {
   damageFlash: 0,
   damageIndicators: [],
   radarBlips: [],
+  objectiveBlips: [],
   playerYaw: 0,
   pointerLocked: false,
   killFeed: [],
@@ -180,6 +187,7 @@ export default function App() {
     tier: 'easy',
     level: INITIAL_LEVEL,
     friendlyFire: false,
+    missionId: INITIAL_MISSION,
   });
   const settingsRef = useRef<GameSettings>(settings);
   const [previewWeapon, setPreviewWeapon] = useState<WeaponId>('rifle');
@@ -232,10 +240,11 @@ export default function App() {
   const onlineIdsRef = useRef<string[]>([]);
   onlineIdsRef.current = onlinePlayers.filter((p) => !p.isSelf).map((p) => p.id);
 
-  // Dev-only GLB inspection mode (?inspect=1): skip the game engine entirely.
-  const inspectMode =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).has('inspect');
+  // Dev-only GLB inspection mode (?inspect=1, ?vehicles=1): skip the game
+  // engine entirely and render the model lineup instead.
+  const inspectParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const inspectMode = !!inspectParams && (inspectParams.has('inspect') || inspectParams.has('vehicles'));
 
   useEffect(() => {
     if (inspectMode) return;

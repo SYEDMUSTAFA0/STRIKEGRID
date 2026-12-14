@@ -1,20 +1,39 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { retargetAnimationClip } from './modelAssets';
 import {
   ENEMY_SPECS,
   computeExplosionSplashDamage,
   evaluateEnemyTransition,
   getEnemyRole,
   getSurfaceFloorHeight,
+  selectMissionSpawnPoints,
   getWaveConfig,
   pickArchetypeForWave,
   resolveCircleAABBs,
 } from './rules';
 import { ProceduralTextureLibrary } from './textures';
-import { findNamedDescendant, loadOptionalModel, modelPaths, normalizeModelHeight } from './modelAssets';
-import { CHARACTERS, BIP01_NODE_MAP } from './characters';
+import {
+  findNamedDescendant,
+  loadOptionalModel,
+  modelPaths,
+  normalizeModelHeight,
+  normalizeSkinnedModelHeight,
+} from './modelAssets';
+import { CHARACTERS } from './characters';
+import {
+  attachRifleToSkeleton,
+  buildSoldierActions,
+  getSoldierAnimationClips,
+  type SoldierActionKey,
+  type SoldierRifle,
+} from './soldierAnims';
+import {
+  createWeaponRig,
+  updateWeaponRig,
+  SOLDIER_IK_WEIGHTS,
+  type WeaponRigState,
+} from './weaponRig';
 import type { EnemyAIState, EnemyArchetype, EnemyRole, WeaponSkinId } from './types';
 import { classifyImpactSurface } from './World';
 import type { World } from './World';
@@ -31,6 +50,7 @@ const _targetPos = new THREE.Vector3();
 const _moveVec = new THREE.Vector3();
 const _strafeVec = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _aimTarget = new THREE.Vector3();
 
 function makeExtrudedGeo(
   pts: ReadonlyArray<readonly [number, number]>,
@@ -95,6 +115,9 @@ function makeCurvedArcGeo(
 
 interface EnemyActor {
   id: number;
+  missionTargetGroup: string | null;
+  missionTargetId: string | null;
+  missionKillReported?: boolean;
   archetype: EnemyArchetype;
   role: EnemyRole;
   group: THREE.Group;
@@ -146,9 +169,23 @@ interface EnemyActor {
   losCache: boolean;
   /** Skeletal animation state for external GLB bodies (null = procedural rig). */
   extMixer?: THREE.AnimationMixer | null;
-  extActions?: Map<string, THREE.AnimationAction> | null;
-  extAction?: string | null;
+  extActions?: Map<SoldierActionKey, THREE.AnimationAction> | null;
+  /** Currently playing base (locomotion/aim) action key. */
+  extAction?: SoldierActionKey | null;
+  /** One-shot overlay (shoot/reload/hit) currently playing, if any. */
+  extOverlayKey?: SoldierActionKey | null;
+  extOverlayTimer?: number;
   extLastPos?: THREE.Vector3;
+  /** Rifle attached to the Bip01 right hand + muzzle anchor for tracers. */
+  extRifle?: SoldierRifle | null;
+  /** Marksman guard crouch: kneel behind cover while engaging. */
+  extCrouch?: boolean;
+  /** Magazine + reload cycle for GLB soldiers. */
+  magLeft?: number;
+  reloadTimer?: number;
+  reloadInsertAt?: number;
+  /** Two-hand weapon rig (IK + aim constraint) for external GLB bodies. */
+  extWeapon?: WeaponRigState | null;
 }
 
 export class Enemies {
@@ -157,6 +194,9 @@ export class Enemies {
   private nextId = 1;
   private activeTokenCount = 0;
   private frameIndex = 0;
+  private losRaycastCount = 0;
+  private shotRaycastCount = 0;
+  private mixerUpdateCount = 0;
 
   private readonly texLib: ProceduralTextureLibrary;
   private readonly sharedGeos: {
@@ -783,10 +823,10 @@ export class Enemies {
           for (const actor of this.actors) {
             this.applyExternalBody(actor);
           }
-          // Body meshes without embedded clips (e.g. Biped-rigged humans) borrow
-          // clips from soldier_anims.glb, retargeted onto the Bip01 skeleton.
+          // Body meshes without embedded clips borrow the shared soldier clip
+          // set (Quaternius UAL + legacy vinish donor), retargeted onto Bip01.
           if (this.optionalBodyAnimations.length === 0) {
-            this.loadAnimationDonor(model);
+            this.loadAnimationDonor();
           }
           // Load all alternate soldier skins for per-enemy variety (same rig).
           void Promise.all(
@@ -820,16 +860,11 @@ export class Enemies {
     });
   }
 
-  /** Loads soldier_anims.glb clips and attaches mixers to live actors. */
-  private loadAnimationDonor(bodyModel: THREE.Object3D): void {
-    const isBip = findNamedDescendant(bodyModel, /Bip01 Pelvis/i) != null;
-    void loadOptionalModel(modelPaths('soldier_anims.glb')).then((animModel) => {
-      const clips =
-        (animModel?.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
+  /** Loads the shared soldier clip set and attaches mixers to live actors. */
+  private loadAnimationDonor(): void {
+    void getSoldierAnimationClips().then((clips) => {
       if (clips.length === 0) return;
-      this.optionalBodyAnimations = isBip
-        ? clips.map((c) => retargetAnimationClip(c, BIP01_NODE_MAP))
-        : clips;
+      this.optionalBodyAnimations = clips;
       for (const actor of this.actors) {
         if (actor.extMixer) continue;
         const wrapper = actor.group.children.find(
@@ -843,32 +878,14 @@ export class Enemies {
   /** Build the AnimationMixer/action map for an external GLB body. */
   private setupExternalAnimation(actor: EnemyActor, wrapper: THREE.Object3D): void {
     if (actor.extMixer || this.optionalBodyAnimations.length === 0) return;
-    const mixer = new THREE.AnimationMixer(wrapper);
-    const actions = new Map<string, THREE.AnimationAction>();
-    const wanted: Array<[string, RegExp]> = [
-      ['idle', /^idle$/i],
-      ['walk', /walk/i],
-      ['run', /run|sprint/i],
-      ['shoot', /shoot|ranged_shooting|firing/i],
-      ['hit', /hit/i],
-      ['death', /^(death_[ab])(?!_pose)|^die/i],
-      ['jump', /jump/i],
-    ];
-    for (const clip of this.optionalBodyAnimations) {
-      for (const [key, re] of wanted) {
-        if (!actions.has(key) && re.test(clip.name)) {
-          actions.set(key, mixer.clipAction(clip));
-        }
-      }
-    }
-    const death = actions.get('death');
-    if (death) {
-      death.setLoop(THREE.LoopOnce, 1);
-      death.clampWhenFinished = true;
-    }
+    const built = buildSoldierActions(wrapper, this.optionalBodyAnimations);
+    if (!built) return;
+    const { mixer, actions } = built;
     actor.extMixer = mixer;
     actor.extActions = actions;
     actor.extAction = null;
+    actor.extOverlayKey = null;
+    actor.extOverlayTimer = 0;
     actor.extLastPos = actor.group.position.clone();
     const idle = actions.get('idle');
     if (idle) {
@@ -888,7 +905,7 @@ export class Enemies {
     // SkeletonUtils.clone preserves bone hierarchy + SkinnedMesh binding;
     // plain Object3D.clone would leave skinned meshes bound to the template.
     const clone = skeletonClone(tpl);
-    const wrapper = normalizeModelHeight(clone, 1.8, 0.9);
+    const wrapper = normalizeSkinnedModelHeight(clone, 1.8, 0.9);
     if (!wrapper) return;
     wrapper.userData.externalBodyApplied = true;
 
@@ -915,6 +932,14 @@ export class Enemies {
     });
     actor.group.add(wrapper);
     actor.group.userData.externalBodyApplied = true;
+
+    // Bone-attached rifle: follows "Bip01 R Hand" through every animation.
+    const rifle = attachRifleToSkeleton(wrapper);
+    if (rifle) {
+      actor.extRifle = rifle;
+      actor.muzzleAnchor = rifle.muzzle;
+      actor.extWeapon = createWeaponRig(wrapper, rifle);
+    }
   }
 
   private applyExternalHead(headGroup: THREE.Group): void {
@@ -1015,6 +1040,42 @@ export class Enemies {
     return count;
   }
 
+  getMissionTarget(enemyId: number): { id: string; group: string } | null {
+    const actor = this.actors.find((a) => a.id === enemyId);
+    return actor?.missionTargetGroup && actor.missionTargetId
+      ? { id: actor.missionTargetId, group: actor.missionTargetGroup }
+      : null;
+  }
+
+  getMissionTargetPositions(group: string, targetIds: readonly string[]): Array<{ id: string; x: number; z: number }> {
+    const wanted = new Set(targetIds);
+    return this.actors
+      .filter((actor) => actor.state !== 'ko' && actor.missionTargetGroup === group && actor.missionTargetId && wanted.has(actor.missionTargetId))
+      .map((actor) => ({ id: actor.missionTargetId!, x: actor.group.position.x, z: actor.group.position.z }));
+  }
+
+  drainMissionKills(): Array<{ id: string; group: string }> {
+    const killed: Array<{ id: string; group: string }> = [];
+    for (const a of this.actors) {
+      if (a.state === 'ko' && a.missionTargetGroup && a.missionTargetId && !a.missionKillReported) {
+        a.missionKillReported = true;
+        killed.push({ id: a.missionTargetId, group: a.missionTargetGroup });
+      }
+    }
+    return killed;
+  }
+
+  hasMissionTarget(group: string, id: string): boolean {
+    return this.actors.some((a) => a.missionTargetGroup === group && a.missionTargetId === id && a.state !== 'ko');
+  }
+
+  reportMissionKill(enemyId: number): { id: string; group: string } | null {
+    const actor = this.actors.find((a) => a.id === enemyId);
+    if (!actor || actor.state !== 'ko' || !actor.missionTargetGroup || !actor.missionTargetId || actor.missionKillReported) return null;
+    actor.missionKillReported = true;
+    return { id: actor.missionTargetId, group: actor.missionTargetGroup };
+  }
+
   clearAll(): void {
     for (const actor of this.actors) {
       this.scene.remove(actor.group);
@@ -1029,13 +1090,24 @@ export class Enemies {
     this.activeTokenCount = 0;
   }
 
-  spawnWave(wave: number, playerPos: THREE.Vector3, level = 1): void {
+  spawnWave(wave: number, playerPos: THREE.Vector3, level = 1, avoidPlayer?: THREE.Vector3, prioritizeNearby = false): void {
     this.clearAll();
     const cfg = getWaveConfig(wave, level);
-    const validSpawns = this.world.spawnPoints.filter(
-      (sp) => sp.distanceToSquared(playerPos) > 16 * 16,
-    );
-    const pool = validSpawns.length > 0 ? validSpawns : this.world.spawnPoints;
+    const candidateSpawns = prioritizeNearby
+      ? [...this.world.spawnPoints, ...this.world.waypoints]
+      : this.world.spawnPoints;
+    const minimumDistance = avoidPlayer ? 6 : 16;
+    const validSpawns = this.world.spawnPoints.filter((sp) => sp.distanceToSquared(playerPos) > 16 * 16);
+    const pool = prioritizeNearby
+      ? selectMissionSpawnPoints(
+        candidateSpawns,
+        playerPos.x,
+        playerPos.z,
+        minimumDistance,
+        avoidPlayer ? { x: avoidPlayer.x, z: avoidPlayer.z, distance: 30 } : undefined,
+      )
+      : validSpawns.length > 0 ? validSpawns : this.world.spawnPoints;
+    if (pool.length === 0) return;
 
     for (let i = 0; i < cfg.enemyCount; i++) {
       const sp = pool[i % pool.length];
@@ -1044,6 +1116,33 @@ export class Enemies {
       const archetype = pickArchetypeForWave(wave, (i + 0.37) / cfg.enemyCount);
       this.spawnActor(archetype, sp.x + jitterX, sp.z + jitterZ, cfg.speedMultiplier, cfg.accuracy);
     }
+  }
+
+  spawnMissionTarget(wave: number, playerPos: THREE.Vector3, level: number, group: string, targetIds: readonly string[]): string[] {
+    this.clearAll();
+    if (targetIds.length === 0 || new Set(targetIds).size !== targetIds.length) return [];
+    const cfg = getWaveConfig(wave, level);
+    const pool = selectMissionSpawnPoints(this.world.spawnPoints, playerPos.x, playerPos.z, 8);
+    if (pool.length === 0) return [];
+    const ids: string[] = [];
+    for (let i = 0; i < targetIds.length; i++) {
+      const sp = pool[i % pool.length];
+      const id = targetIds[i];
+      const archetype = pickArchetypeForWave(wave, (i + 0.37) / targetIds.length);
+      this.spawnActor(archetype, sp.x + ((i % 3) - 1) * 1.4, sp.z + (i % 2 ? 1.2 : -1.2), cfg.speedMultiplier, cfg.accuracy, group, id);
+      const actor = this.actors[this.actors.length - 1];
+      actor.missionTargetGroup = group;
+      actor.missionTargetId = id;
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  killMissionTarget(id: string, damage: number): boolean {
+    const actor = this.actors.find((a) => a.missionTargetId === id && a.missionTargetGroup && a.state !== 'ko');
+    if (!actor) return false;
+    const outcome = this.applyDamage(actor.id, damage, false);
+    return Boolean(outcome?.killed);
   }
 
   spawnTitleTourUnits(): void {
@@ -1065,6 +1164,8 @@ export class Enemies {
     z: number,
     speedMult: number,
     accuracy: number,
+    missionTargetGroup: string | null = null,
+    missionTargetId: string | null = null,
   ): void {
     const spec = ENEMY_SPECS[archetype];
     const id = this.nextId++;
@@ -1614,6 +1715,8 @@ export class Enemies {
 
     const actor: EnemyActor = {
       id,
+      missionTargetGroup,
+      missionTargetId,
       archetype,
       role,
       group,
@@ -1661,6 +1764,11 @@ export class Enemies {
       lookTimer: 1.5 + (id % 5) * 0.9,
       lookTargetYaw: 0,
       losCache: false,
+      extRifle: null,
+      extCrouch: false,
+      magLeft: 30,
+      reloadTimer: 0,
+      reloadInsertAt: -1,
     };
     this.actors.push(actor);
     // Swap the procedural rig for a real soldier GLB when templates are ready.
@@ -1701,7 +1809,9 @@ export class Enemies {
 
     if (actor.hp <= 0) {
       actor.state = 'ko';
-      actor.koTimer = 0.55;
+      // Let the skeletal death clip play out before the corpse despawns.
+      const deathClip = actor.extActions?.get('death')?.getClip();
+      actor.koTimer = deathClip ? Math.min(deathClip.duration + 0.4, 3.2) : 0.55;
       actor.laserLine.visible = false;
       if (actor.hasAttackToken) {
         actor.hasAttackToken = false;
@@ -1718,6 +1828,7 @@ export class Enemies {
       };
     }
 
+    this.extPlayOverlay(actor, 'hit');
     return {
       killed: false,
       archetype: actor.archetype,
@@ -1765,6 +1876,7 @@ export class Enemies {
   }
 
   private checkLineOfSight(fromPos: THREE.Vector3, targetPos: THREE.Vector3): boolean {
+    this.losRaycastCount++;
     _eyeOrigin.set(fromPos.x, fromPos.y + 1.55, fromPos.z);
     _targetPos.set(targetPos.x, targetPos.y + 1.35, targetPos.z);
     _toPlayer.subVectors(_targetPos, _eyeOrigin);
@@ -1806,16 +1918,21 @@ export class Enemies {
 
       if (a.state === 'ko') {
         a.koTimer -= dt;
-        const t = 1 - Math.max(0, a.koTimer / 0.55);
-        const ease = 1 - Math.pow(1 - t, 2);
-        a.group.rotation.x = -ease * (Math.PI / 2.05);
-        a.group.rotation.z = ease * 0.28 * a.koRollDir;
-        a.pelvisGroup.position.y = 0.92 - ease * 0.52;
-        a.leftKnee.rotation.x = ease * 1.1;
-        a.rightKnee.rotation.x = ease * 0.8;
-        a.leftShoulder.rotation.set(-0.2 - ease * 0.9, -0.7, -0.6 * ease);
-        a.rightShoulder.rotation.set(-0.2 - ease * 0.7, 0.6, 0.7 * ease);
-        a.headGroup.rotation.x = ease * 0.45;
+        // GLB soldiers play the retargeted Death01 clip; the procedural
+        // tip-over is only a fallback for rig-less bodies.
+        const extDeath = a.extActions?.has('death') === true;
+        if (!extDeath) {
+          const t = 1 - Math.max(0, a.koTimer / 0.55);
+          const ease = 1 - Math.pow(1 - t, 2);
+          a.group.rotation.x = -ease * (Math.PI / 2.05);
+          a.group.rotation.z = ease * 0.28 * a.koRollDir;
+          a.pelvisGroup.position.y = 0.92 - ease * 0.52;
+          a.leftKnee.rotation.x = ease * 1.1;
+          a.rightKnee.rotation.x = ease * 0.8;
+          a.leftShoulder.rotation.set(-0.2 - ease * 0.9, -0.7, -0.6 * ease);
+          a.rightShoulder.rotation.set(-0.2 - ease * 0.7, 0.6, 0.7 * ease);
+          a.headGroup.rotation.x = ease * 0.45;
+        }
 
         if (a.koTimer <= 0) {
           if (Math.random() < 0.72) {
@@ -1932,6 +2049,13 @@ export class Enemies {
       }
       a.state = transition.nextState;
 
+      // Marksmen take a guarded crouch while holding a firing position —
+      // drives the Crouch_Idle/Crouch_Fwd skeletal clips on GLB bodies.
+      a.extCrouch =
+        a.role === 'marksman' &&
+        (a.state === 'alert' || a.state === 'attack') &&
+        distToPlayer > 10;
+
       if (a.state === 'patrol') {
         a.laserLine.visible = false;
         if (a.holdPosition) {
@@ -1994,7 +2118,25 @@ export class Enemies {
     }
   }
 
-  /** Drive the external GLB skeleton: idle/walk/run/shoot/death by AI state. */
+  /** Fire a one-shot skeletal action (shoot/reload/hit) over the base pose. */
+  private extPlayOverlay(a: EnemyActor, key: SoldierActionKey): void {
+    const actions = a.extActions;
+    if (!actions) return;
+    const act = actions.get(key);
+    if (!act) return;
+    if (a.extOverlayKey === key && (a.extOverlayTimer ?? 0) > 0) return;
+    if (a.extOverlayKey && a.extOverlayKey !== key) {
+      actions.get(a.extOverlayKey)?.fadeOut(0.08);
+    }
+    const base = a.extAction ? actions.get(a.extAction) : null;
+    if (base) base.fadeOut(0.1);
+    act.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.08).play();
+    a.extOverlayKey = key;
+    a.extOverlayTimer = act.getClip().duration;
+    if (key === 'shoot' && a.extWeapon) a.extWeapon.recoil = 1;
+  }
+
+  /** Drive the external GLB skeleton: locomotion/aim base + one-shot overlays. */
   private updateExtAnim(a: EnemyActor, dt: number, playerPos?: THREE.Vector3): void {
     const mixer = a.extMixer;
     const actions = a.extActions;
@@ -2006,27 +2148,80 @@ export class Enemies {
       return;
     }
 
-    let desired = 'idle';
+    // Overlay lifecycle: fade the base loop back in when the one-shot ends.
+    if ((a.extOverlayTimer ?? 0) > 0) {
+      a.extOverlayTimer = (a.extOverlayTimer ?? 0) - dt;
+      if (a.extOverlayTimer <= 0) {
+        a.extOverlayTimer = 0;
+        const overlay = a.extOverlayKey ? actions.get(a.extOverlayKey) : null;
+        if (overlay) overlay.fadeOut(0.15);
+        a.extOverlayKey = null;
+        const base = a.extAction ? actions.get(a.extAction) : actions.get('idle');
+        if (base) base.fadeIn(0.18);
+      }
+    }
+    const overlayActive = (a.extOverlayTimer ?? 0) > 0;
+
+    let desired: SoldierActionKey = 'idle';
     if (a.state === 'ko') {
-      desired = 'death';
-    } else if (a.state === 'attack') {
-      desired = 'shoot';
+      desired = actions.has('death') ? 'death' : 'idle';
     } else if (a.extLastPos) {
       const speed = a.extLastPos.distanceTo(a.group.position) / Math.max(dt, 1e-4);
       a.extLastPos.copy(a.group.position);
-      desired = speed > 3.4 ? 'run' : speed > 0.5 ? 'walk' : 'idle';
+      const crouch = a.extCrouch === true;
+      if (speed > 3.4) {
+        desired = actions.has('run') ? 'run' : 'walk';
+      } else if (speed > 0.5) {
+        desired = crouch && actions.has('crouchMove') ? 'crouchMove' : 'walk';
+      } else if (a.state === 'attack' || a.state === 'alert') {
+        // Weapon-ready combat stance; marksmen hold a guard crouch.
+        if (crouch && actions.has('crouchIdle')) desired = 'crouchIdle';
+        else desired = actions.has('aim') ? 'aim' : 'idle';
+      } else {
+        desired = crouch && actions.has('crouchIdle') ? 'crouchIdle' : 'idle';
+      }
     }
+    if (!actions.has(desired)) desired = 'idle';
 
     if (desired !== a.extAction) {
       const prev = a.extAction ? actions.get(a.extAction) : null;
-      const next = actions.get(desired) ?? actions.get('idle');
+      const next = actions.get(desired);
       if (next && next !== prev) {
-        next.reset().fadeIn(0.18).play();
+        if (!overlayActive) next.reset().fadeIn(0.18).play();
+        else next.play();
         if (prev) prev.fadeOut(0.18);
         a.extAction = desired;
       }
+    } else if (!overlayActive) {
+      // Ensure the base loop is audible again after an overlay ended.
+      const cur = actions.get(desired);
+      if (cur && cur.weight < 0.99) cur.fadeIn(0.1);
     }
+    this.mixerUpdateCount++;
     mixer.update(dt);
+
+    // Two-hand weapon constraint: aim alignment + left-arm IK + recoil.
+    // Runs inside the same 55 m culling gate — distant enemies skip it.
+    const rig = a.extWeapon;
+    if (rig) {
+      const activeKey = (a.extOverlayTimer ?? 0) > 0 && a.extOverlayKey
+        ? a.extOverlayKey
+        : a.extAction ?? 'idle';
+      const reloadClip = actions.get('reload')?.getClip();
+      const reloadT =
+        a.extOverlayKey === 'reload' && reloadClip && reloadClip.duration > 0
+          ? 1 - (a.extOverlayTimer ?? 0) / reloadClip.duration
+          : -1;
+      updateWeaponRig(rig, {
+        aim: a.extAction === 'aim',
+        aimTarget: playerPos
+          ? _aimTarget.set(playerPos.x, playerPos.y + 1.2, playerPos.z)
+          : null,
+        ik: a.state === 'ko' ? 0 : SOLDIER_IK_WEIGHTS[activeKey] ?? 1,
+        reloadT,
+        dt,
+      });
+    }
   }
 
   /** Diagnostics: actors currently running a skeletal AnimationMixer. */
@@ -2034,6 +2229,39 @@ export class Enemies {
     let n = 0;
     for (const a of this.actors) if (a.extMixer) n++;
     return n;
+  }
+
+  getLosRaycastCount(): number { return this.losRaycastCount; }
+  getShotRaycastCount(): number { return this.shotRaycastCount; }
+  getMixerUpdateCount(): number { return this.mixerUpdateCount; }
+
+  /** Dev diagnostics (?inspect / window.__sgGame): per-actor anim snapshot. */
+  getDebugActors(): Array<{
+    id: number;
+    missionTargetGroup: string | null;
+    missionTargetId: string | null;
+    state: EnemyAIState;
+    extAction: SoldierActionKey | null;
+    overlay: SoldierActionKey | null;
+    weapon: boolean;
+    crouch: boolean;
+    mag: number;
+    hp: number;
+    pos: [number, number, number];
+  }> {
+    return this.actors.map((a) => ({
+      id: a.id,
+      missionTargetGroup: a.missionTargetGroup,
+      missionTargetId: a.missionTargetId,
+      state: a.state,
+      extAction: a.extAction ?? null,
+      overlay: a.extOverlayKey ?? null,
+      weapon: a.extWeapon != null,
+      crouch: a.extCrouch === true,
+      mag: a.magLeft ?? -1,
+      hp: Math.round(a.hp),
+      pos: [+a.group.position.x.toFixed(1), +a.group.position.y.toFixed(1), +a.group.position.z.toFixed(1)],
+    }));
   }
 
   private stepPatrol(a: EnemyActor, speed: number, dt: number): void {
@@ -2112,10 +2340,31 @@ export class Enemies {
     }
 
     a.laserLine.visible = false;
+
+    // Magazine reload cycle: hold fire, play the reload clip, sound cues.
+    if ((a.reloadTimer ?? 0) > 0) {
+      a.reloadTimer = (a.reloadTimer ?? 0) - dt;
+      if ((a.reloadInsertAt ?? -1) > 0 && a.reloadTimer <= (a.reloadInsertAt ?? 0)) {
+        this.sound.playReload('insert');
+        a.reloadInsertAt = -1;
+      }
+      if (a.reloadTimer <= 0) a.magLeft = 30;
+      return;
+    }
+    if ((a.magLeft ?? 30) <= 0) {
+      a.reloadTimer = 2.4;
+      a.reloadInsertAt = 1.0;
+      a.magLeft = -1; // marker: reload in progress until timer ends
+      this.extPlayOverlay(a, 'reload');
+      this.sound.playReload('start');
+      return;
+    }
+
     a.burstTimer -= dt;
     if (a.burstTimer <= 0 && a.burstRemaining > 0) {
       a.burstRemaining--;
       a.burstTimer = spec.burstInterval;
+      a.magLeft = (a.magLeft ?? 30) - 1;
       this.fireEnemyShot(a, spec.damagePerShot, player, onPlayerHit);
     }
 
@@ -2136,6 +2385,7 @@ export class Enemies {
     onPlayerHit: (dmg: number, attackerPos: THREE.Vector3) => void,
   ): void {
     a.recoil = 1;
+    this.extPlayOverlay(a, 'shoot');
     const distToPlayer = Math.hypot(
       player.position.x - a.group.position.x,
       player.position.z - a.group.position.z,
@@ -2161,6 +2411,7 @@ export class Enemies {
     _raycaster.set(_muzzlePos, _toPlayer);
     _raycaster.near = 0.2;
     _raycaster.far = dist + 2;
+    this.shotRaycastCount++;
     const worldHits = _raycaster.intersectObjects(this.world.raycastTargets, false);
     const wallDist = worldHits[0] ? worldHits[0].distance : Infinity;
 

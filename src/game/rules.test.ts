@@ -20,6 +20,7 @@ import {
   getRecoilPatternStep,
   getSurfaceFloorHeight,
   getLevelConfig,
+  getMissionThreatWave,
   getRadiationIntensityAt,
   getWaveConfig,
   RADIATION_ZONES,
@@ -27,6 +28,7 @@ import {
   isPointClearOfObstacles,
   pickArchetypeForWave,
   resolveCircleAABBs,
+  selectMissionSpawnPoints,
 } from './rules';
 import type { RampCollider } from './types';
 
@@ -61,6 +63,60 @@ test('MAP_SPECS, WEAPON_ORDER, and WEAPON_SKIN_SPECS define all maps, 8 weapons,
     'arctic_camo',
     'carbon_gold',
   ]);
+});
+
+test('Easy campaign threat scaling preserves authored wave identity while preventing wave-number over-scaling', () => {
+  for (const authoredWave of [4, 7, 10, 13]) assert.equal(getMissionThreatWave(authoredWave, 1), 3);
+  assert.equal(getMissionThreatWave(10, 2), 3);
+  assert.equal(getMissionThreatWave(10, 3), 10);
+  assert.equal(getMissionThreatWave(13, 4), 13);
+  assert.equal(getWaveConfig(getMissionThreatWave(10, 1), 1).enemyCount, 6);
+  assert.ok(getWaveConfig(getMissionThreatWave(10, 1), 1).accuracy < 0.4);
+  assert.equal(getWaveConfig(10, 1).enemyCount, 18);
+});
+
+test('mission spawn selection excludes point-blank locations and prioritizes viable nearby routes', () => {
+  const points = [
+    { x: 0, z: 4 },
+    { x: 30, z: 0 },
+    { x: 20, z: 0 },
+    { x: -22, z: 0 },
+  ];
+  assert.deepEqual(selectMissionSpawnPoints(points, 0, 0, 16), [points[2], points[3], points[1]]);
+  assert.deepEqual(selectMissionSpawnPoints([{ x: 1, z: 1 }], 0, 0, 16), []);
+  assert.deepEqual(
+    selectMissionSpawnPoints([{ x: 18, z: 0 }, { x: 25, z: 0 }, { x: 50, z: 0 }], 0, 0, 16, { x: 50, z: 0, distance: 30 }),
+    [{ x: 18, z: 0 }],
+  );
+});
+
+test('armour target formation can be placed safely around the depot without point-blank spawns', () => {
+  const depotSpawnPoints = [
+    { x: 0, z: -31 },
+    { x: -8, z: -39 },
+    { x: 8, z: -39 },
+    { x: -19, z: -26 },
+    { x: 19, z: -26 },
+  ];
+  const targets = selectMissionSpawnPoints(depotSpawnPoints, 0, -33, 8).slice(0, 4);
+  assert.equal(targets.length, 4);
+  assert.ok(targets.every((point) => Math.hypot(point.x, point.z + 33) >= 8));
+  assert.ok(targets.every((point) => Math.hypot(point.x, point.z + 33) <= 21));
+});
+
+test('opening campaign encounters can use local authored patrol points while staying away from insertion', () => {
+  const patrolAndSpawnPoints = [
+    { x: -6, z: -30 },
+    { x: 6, z: -36 },
+    { x: -5, z: -27 },
+    { x: 7, z: -35 },
+    { x: 24, z: 0 },
+    { x: -35, z: -12 },
+  ];
+  const opening = selectMissionSpawnPoints(patrolAndSpawnPoints, 0, -33, 6, { x: 0, z: 34.5, distance: 30 }).slice(0, 4);
+  assert.equal(opening.length, 4);
+  assert.ok(opening.every((point) => Math.hypot(point.x, point.z + 33) <= 11));
+  assert.ok(opening.every((point) => Math.hypot(point.x, point.z - 34.5) >= 30));
 });
 
 test('getNextWeaponId cycles cleanly forward and backward across all 8 loadout slots', () => {

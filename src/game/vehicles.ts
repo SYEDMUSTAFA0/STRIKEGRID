@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ProceduralTextureLibrary } from './textures';
 import { loadOptionalModel, modelPaths, normalizeVehicleModel } from './modelAssets';
+import { attachGlbWheelPivots } from './vehicleAssets';
 import type { AABB2D, RampCollider } from './types';
 
 export interface WorldBuildContext {
@@ -170,17 +171,22 @@ function queueOptionalVehicleModel(
   preservedRoots: ReadonlySet<THREE.Object3D>,
   paths: readonly string[],
   targetLength: number,
+  wheelsOut?: THREE.Object3D[],
+  wheelPattern?: string,
 ): void {
   void loadOptionalModel(paths)
     .then((model) => {
       if (!model || group.userData.optionalVehicleApplied || !group.parent) return;
-      const normalized = normalizeVehicleModel(model, targetLength);
+      const normalized = normalizeVehicleModel(model.clone(true), targetLength);
       if (!normalized) return;
       normalized.position.y = 0;
       const externalRoot = new THREE.Group();
       externalRoot.name = 'optionalVehicleModel';
       externalRoot.add(normalized);
       group.add(externalRoot);
+      // Reparent GLB wheel nodes into axle-aligned spin pivots so the
+      // existing wheelSpin update animates the real model wheels.
+      if (wheelsOut) attachGlbWheelPivots(group, externalRoot, wheelsOut, wheelPattern);
       const hidden = new Set<THREE.Object3D>();
       for (const child of group.children) {
         if (child !== externalRoot && !preservedRoots.has(child)) {
@@ -193,7 +199,10 @@ function queueOptionalVehicleModel(
       }
       group.userData.optionalVehicleApplied = true;
     })
-    .catch(() => undefined);
+    .catch((err) => {
+      group.userData.vehicleModelError = String(err);
+      console.warn('[vehicle-model] GLB upgrade failed:', err);
+    });
 }
 
 /**
@@ -206,10 +215,11 @@ export function addTacticalMotorcycle(
   rotY: number,
   bodyColorHex: number,
   accentColorHex = 0xf59e0b,
-): THREE.Group {
+): { group: THREE.Group; wheels: THREE.Object3D[] } {
   const group = new THREE.Group();
   const wheelRoot = new THREE.Group();
   group.add(wheelRoot);
+  const localWheels: THREE.Object3D[] = [];
   const tireTex = ctx.texLib.createTireTreadTexture();
 
   const paintMat = new THREE.MeshStandardMaterial({
@@ -305,6 +315,7 @@ export function addTacticalMotorcycle(
       spoke: alloyMat,
     });
     wheelGroup.position.set(0, 0.36, wz);
+    localWheels.push(wheelGroup);
   };
   buildWheel(0.78);
   buildWheel(-0.8);
@@ -428,9 +439,10 @@ export function addTacticalMotorcycle(
     new Set([shadow]),
     modelPaths('bike-motor.glb', 'bike-city.glb'),
     2.35,
+    localWheels,
   );
 
-  return group;
+  return { group, wheels: localWheels };
 }
 
 /**
@@ -759,6 +771,10 @@ export function addTacticalVehicle(
       ? modelPaths('car-suv.glb', 'car-sport.glb', 'car-race.glb')
       : modelPaths('cargo-truck-6x6.glb', 'car-police.glb', 'car-suv.glb'),
     4.4,
+    localWheels,
+    // Kenney car-kit names + vinish military truck names; the centered
+    // 'wheel-back' spare tyre is excluded by requiring -left/-right.
+    'wheel-(front|back)-(left|right)|Wheel_(FR|FL|MR|ML|BR|BL)',
   );
 
   return { group, wheels: localWheels, collider };

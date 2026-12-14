@@ -1,3 +1,5 @@
+import type { MissionHudInfo, MissionId } from './mission';
+
 export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover' | 'levelclear';
 
 export type GameMode = 'solo' | 'multi';
@@ -120,6 +122,8 @@ export interface GameSettings {
   level: number;
   /** Allow fire between teammates (squad modes). Default false = protected. */
   friendlyFire: boolean;
+  /** Campaign mission (Operation Blackout). Null/undefined = wave ops. */
+  missionId?: MissionId | null;
 }
 
 export interface WeaponSpec {
@@ -171,6 +175,14 @@ export interface HudRadarBlip {
   firing: boolean;
 }
 
+export interface HudObjectiveBlip {
+  id: string;
+  dx: number;
+  dz: number;
+  distance: number;
+  target: boolean;
+}
+
 export interface RunStats {
   wave: number;
   kills: number;
@@ -211,6 +223,7 @@ export interface HudSnapshot {
   damageFlash: number; // 0..1
   damageIndicators: HudDamageIndicator[];
   radarBlips: HudRadarBlip[];
+  objectiveBlips: HudObjectiveBlip[];
   playerYaw: number;
   pointerLocked: boolean;
   killFeed: KillFeedEntry[];
@@ -219,6 +232,11 @@ export interface HudSnapshot {
   vehicle: VehicleHudInfo;
   radiation: RadiationHudInfo;
   multiplayer: MultiplayerHudInfo;
+  /** Active campaign mission objective (null in wave-ops mode). */
+  mission?: MissionHudInfo | null;
+  missionInteractionAvailable?: boolean;
+  /** Set on levelclear after a campaign mission completes. */
+  missionResult?: { name: string; stars: number; timeSec: number; accuracy: number } | null;
 }
 
 export interface AABB2D {

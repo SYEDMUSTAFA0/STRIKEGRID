@@ -64,6 +64,13 @@ export function GameHUD({ hud, mapId = 'dusk_yard', muted, onToggleMute, onPause
   const activeSpec = WEAPON_SPECS[hud.activeWeapon];
   const spread = hud.crosshairSpread;
   const showHitmarker = hud.hitmarkerTimer > 0;
+  const nearestObjective = hud.objectiveBlips.reduce<typeof hud.objectiveBlips[number] | null>(
+    (nearest, marker) => !nearest || marker.distance < nearest.distance ? marker : nearest,
+    null,
+  );
+  const objectiveDirection = nearestObjective
+    ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][((Math.round(Math.atan2(nearestObjective.dx, -nearestObjective.dz) / (Math.PI / 4)) % 8) + 8) % 8]
+    : '';
   const vignetteOpacity = Math.min(
     0.82,
     hud.damageFlash * 0.72 + (lowHealth ? (1 - hud.health / 30) * 0.35 : 0),
@@ -226,7 +233,10 @@ export function GameHUD({ hud, mapId = 'dusk_yard', muted, onToggleMute, onPause
 
         {/* Active Sector Zone Indicator */}
         {(() => {
-          const z = ZONE_SPECS[hud.currentZone];
+          const override = MAP_SPECS[hud.mapId].zoneNames?.[hud.currentZone];
+          const z = override
+            ? { ...ZONE_SPECS[hud.currentZone], name: override.name, code: override.code }
+            : ZONE_SPECS[hud.currentZone];
           return (
             <div
               data-testid="hud-zone"
@@ -321,9 +331,25 @@ export function GameHUD({ hud, mapId = 'dusk_yard', muted, onToggleMute, onPause
               );
             })}
 
+            {hud.objectiveBlips.map((b) => {
+              const cx = b.dx * 42;
+              const cy = b.dz * 42;
+              return (
+                <g key={`objective-${b.id}`} transform={`translate(${cx} ${cy})`}>
+                  <circle r="5.2" fill="#11151d" stroke={b.target ? '#fbbf24' : '#67e8f9'} strokeWidth="1.5" />
+                  <path d="M0 -3.5 3.5 0 0 3.5 -3.5 0Z" fill={b.target ? '#fbbf24' : '#67e8f9'} />
+                </g>
+              );
+            })}
+
             <polygon points="0,-5 3.6,3.5 0,1.5 -3.6,3.5" fill="#f8fafc" />
           </svg>
         </div>
+        {hud.mission && nearestObjective && (
+          <div className="mt-1 text-center text-[9px] tracking-[0.16em] text-cyan-200/90 tabular-nums">
+            {nearestObjective.target ? 'TARGET' : 'OBJECTIVE'} · {objectiveDirection} · {Math.round(nearestObjective.distance)} M
+          </div>
+        )}
       </div>
 
       {/* Wave Announcement & Wave Cleared Banners */}
@@ -344,6 +370,24 @@ export function GameHUD({ hud, mapId = 'dusk_yard', muted, onToggleMute, onPause
           </div>
           <div className="text-base sm:text-xl font-bold tracking-[0.18em] text-stone-100 uppercase">
             Wave {String(hud.wave).padStart(2, '0')} Cleared
+          </div>
+        </div>
+      )}
+
+      {/* Campaign objective tracker (Operation Blackout) */}
+      {hud.mission && (
+        <div className="fixed top-[4.5rem] sm:top-[5.5rem] left-1/2 -translate-x-1/2 pointer-events-none">
+          <div className="bg-[#0d1117]/88 border border-amber-500/40 border-l-2 border-l-amber-400 px-4 py-1.5 text-center shadow-lg">
+            <div className="text-[9px] tracking-[0.3em] text-amber-400/90 uppercase">
+              {hud.mission.codename} · Objective {hud.mission.objectiveIndex}/{hud.mission.objectiveTotal}
+            </div>
+            <div className="text-[12px] sm:text-[13px] font-bold tracking-[0.14em] text-stone-100 uppercase">
+              {hud.mission.objectiveText}{hud.mission.progressTarget > 1 ? ` · ${hud.mission.progress}/${hud.mission.progressTarget}` : ''}
+            </div>
+            {hud.mission.interactionPrompt && <div className={`text-[10px] mt-1 ${hud.missionInteractionAvailable ? 'text-emerald-300' : 'text-stone-400'}`}>{hud.missionInteractionAvailable ? hud.mission.interactionPrompt : `OBJECTIVE // ${hud.mission.objectiveText} — clear hostiles, approach and face panel`}</div>}
+            <div className="text-[9px] tracking-[0.2em] text-stone-500 tabular-nums mt-0.5">
+              {Math.floor(hud.mission.timeSec / 60)}:{String(Math.floor(hud.mission.timeSec % 60)).padStart(2, '0')}
+            </div>
           </div>
         </div>
       )}

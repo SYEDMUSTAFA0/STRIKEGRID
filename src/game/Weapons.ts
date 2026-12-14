@@ -76,6 +76,7 @@ function makeBeveledShapeGeo(
 }
 
 export class Weapons {
+  private raycastQueryCount = 0;
   public activeId: WeaponId = 'rifle';
   public currentSkin: WeaponSkinId = 'standard';
   public isReloading = false;
@@ -1684,6 +1685,8 @@ export class Weapons {
     this.grenadeVmGroup.visible = this.grenadeThrowing;
   }
 
+  getRaycastQueryCount(): number { return this.raycastQueryCount; }
+
   reset(): void {
     this.activeId = 'rifle';
     this.state.rifle = { mag: WEAPON_SPECS.rifle.magSize, reserve: WEAPON_SPECS.rifle.startReserve };
@@ -2212,9 +2215,13 @@ export class Weapons {
     _raycaster.near = 0.1;
     _raycaster.far = reach;
 
+    this.raycastQueryCount++;
     const worldHits = _raycaster.intersectObjects(this.world.raycastTargets, false);
-    const enemyHits =
-      enemyMeshes.length > 0 ? _raycaster.intersectObjects(enemyMeshes, false) : [];
+    let enemyHits: THREE.Intersection[] = [];
+    if (enemyMeshes.length > 0) {
+      this.raycastQueryCount++;
+      enemyHits = _raycaster.intersectObjects(enemyMeshes, false);
+    }
 
     const firstWorld = worldHits[0];
     const firstEnemy = enemyHits[0];
@@ -2375,9 +2382,13 @@ export class Weapons {
       _raycaster.near = 0.1;
       _raycaster.far = spec.range;
 
+      this.raycastQueryCount++;
       const worldHits = _raycaster.intersectObjects(this.world.raycastTargets, false);
-      const enemyHits =
-        enemyMeshes.length > 0 ? _raycaster.intersectObjects(enemyMeshes, false) : [];
+      let enemyHits: THREE.Intersection[] = [];
+      if (enemyMeshes.length > 0) {
+        this.raycastQueryCount++;
+        enemyHits = _raycaster.intersectObjects(enemyMeshes, false);
+      }
 
       const firstWorld = worldHits[0];
       const firstEnemy = enemyHits[0];

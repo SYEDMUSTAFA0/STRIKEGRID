@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import type { MatchModeId, DifficultyTierId, SquadSide, WeaponSkinId } from './types';
-import { BIP01_NODE_MAP, getCharacter, spawnCharacterModel } from './characters';
+import { getCharacter, spawnCharacterModel } from './characters';
 import {
-  findNamedDescendant,
-  loadOptionalModel,
-  modelPaths,
-  retargetAnimationClip,
-} from './modelAssets';
+  attachRifleToSkeleton,
+  buildSoldierActions,
+  getSoldierAnimationClips,
+  type SoldierActionKey,
+} from './soldierAnims';
+import {
+  createWeaponRig,
+  getGripTuning,
+  updateWeaponRig,
+  SOLDIER_IK_WEIGHTS,
+  type WeaponRigState,
+} from './weaponRig';
 
 /**
  * Lightweight browser multiplayer layer.
@@ -41,6 +48,10 @@ export interface MpPose {
   dead?: boolean;
   moving?: boolean;
   ads?: boolean;
+  /** Crouched / sliding stance. */
+  crouch?: boolean;
+  /** Magazine reload in progress. */
+  reloading?: boolean;
   /** Selected character id (see characters.ts) for remote avatar rendering. */
   model?: string;
 }
@@ -603,69 +614,49 @@ function makeNameSprite(nickname: string, colorCss: string): THREE.Sprite {
 }
 
 /**
- * Shared animation donor for remote GLB avatars. soldier_anims.glb carries the
- * vinish 17-bone clips; every character rig in characters.ts is a 3ds Max
- * Biped ("Bip01 ..." joints), so clips are retargeted once and reused.
+ * Shared animation donor for remote GLB avatars. Clips come from the soldier
+ * animation library (Quaternius UAL retargeted onto Bip01 + the legacy vinish
+ * donor) and are already baked for the "Bip01 ..." joint names every character
+ * rig in characters.ts uses.
  */
-interface RemoteClipSet {
-  /** Clips retargeted onto 3ds Max Biped ("Bip01 ...") joint names. */
-  bip: THREE.AnimationClip[];
-  /** Original vinish 17-bone clips, for rigs that already use those names. */
-  raw: THREE.AnimationClip[];
-}
-
-let remoteClipPromise: Promise<RemoteClipSet | null> | null = null;
-
-function loadRemoteAnimClips(): Promise<RemoteClipSet | null> {
-  if (!remoteClipPromise) {
-    remoteClipPromise = loadOptionalModel(modelPaths('soldier_anims.glb')).then((m) => {
-      const clips = (m?.userData.animations as THREE.AnimationClip[] | undefined) ?? [];
-      if (clips.length === 0) return null;
-      return {
-        raw: clips,
-        bip: clips.map((c) => retargetAnimationClip(c, BIP01_NODE_MAP)),
-      };
-    });
-  }
-  return remoteClipPromise;
-}
-
-const AVATAR_ACTIONS: Array<[string, RegExp]> = [
-  ['idle', /^idle$/i],
-  ['walk', /walk/i],
-  ['run', /run|sprint/i],
-  ['shoot', /shoot|ranged_shooting|firing/i],
-  ['hit', /hit/i],
-  ['death', /^(death_[ab])(?!_pose)|^die/i],
-  ['jump', /jump/i],
-];
 
 function cssForHex(hex: number): string {
   return `#${hex.toString(16).padStart(6, '0')}`;
 }
 
+interface GlbAnimRig {
+  glbObj?: THREE.Object3D;
+  glbMixer?: THREE.AnimationMixer | null;
+  glbActions?: Map<SoldierActionKey, THREE.AnimationAction> | null;
+  glbAction?: SoldierActionKey | null;
+  glbOverlayKey?: SoldierActionKey | null;
+  glbOverlayTimer?: number;
+  moving?: boolean;
+  crouch?: boolean;
+  ads?: boolean;
+  reloading?: boolean;
+  reloadWas?: boolean;
+  deadPose?: boolean;
+  shootTimer?: number;
+  /** Two-hand weapon rig (IK + aim constraint) for GLB avatars. */
+  glbWeapon?: WeaponRigState | null;
+}
+
+interface RemoteRig extends GlbAnimRig {
+  group: THREE.Group;
+  mats: THREE.MeshStandardMaterial[];
+  sprite?: THREE.Sprite;
+  dead: boolean;
+  side?: SquadSide;
+  bodyMesh?: THREE.Mesh;
+  headMesh?: THREE.Mesh;
+  glbModel?: string;
+  glbPending?: boolean;
+  lastHp?: number;
+}
+
 export class RemoteOperators {
-  private readonly rigs = new Map<
-    string,
-    {
-      group: THREE.Group;
-      mats: THREE.MeshStandardMaterial[];
-      sprite?: THREE.Sprite;
-      dead: boolean;
-      side?: SquadSide;
-      bodyMesh?: THREE.Mesh;
-      headMesh?: THREE.Mesh;
-      glbModel?: string;
-      glbPending?: boolean;
-      glbObj?: THREE.Object3D;
-      glbMixer?: THREE.AnimationMixer | null;
-      glbActions?: Map<string, THREE.AnimationAction> | null;
-      glbAction?: string | null;
-      moving?: boolean;
-      deadPose?: boolean;
-      shootTimer?: number;
-    }
-  >();
+  private readonly rigs = new Map<string, RemoteRig>();
   private readonly scene: THREE.Scene;
   private readonly palette = [0x38bdf8, 0xf59e0b, 0xa78bfa, 0x34d399, 0xf472b6, 0xfacc15];
 
@@ -773,7 +764,15 @@ export class RemoteOperators {
     rig.group.position.set(pose.x, pose.y, pose.z);
     rig.group.rotation.y = pose.yaw;
     rig.moving = Boolean(pose.moving);
+    rig.crouch = Boolean(pose.crouch);
+    rig.ads = Boolean(pose.ads);
+    rig.reloading = Boolean(pose.reloading);
     rig.deadPose = Boolean(pose.dead || pose.hp <= 0);
+    // Damage flinch: hp dropped since last pose -> play the hit one-shot.
+    if (rig.lastHp !== undefined && pose.hp < rig.lastHp && !rig.deadPose) {
+      this.playOverlay(rig, 'hit');
+    }
+    rig.lastHp = pose.hp;
     this.ensureGlbAvatar(rig, pose.model);
     const dead = rig.deadPose;
     if (dead !== rig.dead) {
@@ -788,23 +787,7 @@ export class RemoteOperators {
   }
 
   /** Lazily attaches the peer's selected character GLB; capsule stays as fallback. */
-  private ensureGlbAvatar(
-    rig: {
-      group: THREE.Group;
-      bodyMesh?: THREE.Mesh;
-      headMesh?: THREE.Mesh;
-      glbModel?: string;
-      glbPending?: boolean;
-      glbObj?: THREE.Object3D;
-      glbMixer?: THREE.AnimationMixer | null;
-      glbActions?: Map<string, THREE.AnimationAction> | null;
-      glbAction?: string | null;
-      moving?: boolean;
-      deadPose?: boolean;
-      shootTimer?: number;
-    },
-    modelId?: string,
-  ): void {
+  private ensureGlbAvatar(rig: RemoteRig, modelId?: string): void {
     const want = modelId && modelId !== 'proc' ? modelId : null;
     if (want === (rig.glbModel ?? null) || rig.glbPending) return;
     if (rig.glbObj) {
@@ -814,7 +797,10 @@ export class RemoteOperators {
       rig.glbMixer = null;
       rig.glbActions = null;
       rig.glbAction = null;
+      rig.glbOverlayKey = null;
+      rig.glbOverlayTimer = 0;
       rig.shootTimer = 0;
+      rig.glbWeapon = null;
     }
     rig.glbModel = want ?? undefined;
     if (!want) {
@@ -826,6 +812,7 @@ export class RemoteOperators {
         rig.glbActions = null;
         rig.glbAction = null;
       }
+      rig.glbWeapon = null;
       return;
     }
     rig.glbPending = true;
@@ -838,6 +825,9 @@ export class RemoteOperators {
       });
       rig.group.add(obj);
       rig.glbObj = obj;
+      // Bone-attached rifle so remote soldiers visibly hold their weapon.
+      const rifle = attachRifleToSkeleton(obj, getGripTuning(want).anchorPos);
+      if (rifle) rig.glbWeapon = createWeaponRig(obj, rifle, getGripTuning(want));
       if (rig.bodyMesh) rig.bodyMesh.visible = false;
       if (rig.headMesh) rig.headMesh.visible = false;
       this.setupGlbAnimation(rig, obj);
@@ -845,47 +835,23 @@ export class RemoteOperators {
   }
 
   /**
-   * Builds the AnimationMixer/action map for a spawned GLB avatar. Clips come
-   * from soldier_anims.glb (retargeted onto the Bip01 skeleton); if the donor
-   * is unavailable the avatar simply holds its bind pose.
+   * Builds the AnimationMixer/action map for a spawned GLB avatar from the
+   * shared Bip01 soldier clip set; bind pose is kept when clips are missing.
    */
-  private setupGlbAnimation(
-    rig: {
-      glbObj?: THREE.Object3D;
-      glbMixer?: THREE.AnimationMixer | null;
-      glbActions?: Map<string, THREE.AnimationAction> | null;
-      glbAction?: string | null;
-      deadPose?: boolean;
-      moving?: boolean;
-    },
-    root: THREE.Object3D,
-  ): void {
+  private setupGlbAnimation(rig: GlbAnimRig, root: THREE.Object3D): void {
     if (rig.glbMixer || rig.glbObj !== root) return;
-    void loadRemoteAnimClips().then((set) => {
-      if (!set || rig.glbObj !== root || rig.glbMixer) return;
-      // Bip01 rigs need the retargeted clip set; vinish-style rigs use raw.
-      const isBip = findNamedDescendant(root, /Bip01 Pelvis/i) != null;
-      const clips = isBip ? set.bip : set.raw;
-      if (clips.length === 0) return;
-      const mixer = new THREE.AnimationMixer(root);
-      const actions = new Map<string, THREE.AnimationAction>();
-      for (const clip of clips) {
-        for (const [key, re] of AVATAR_ACTIONS) {
-          if (!actions.has(key) && re.test(clip.name)) {
-            actions.set(key, mixer.clipAction(clip));
-          }
-        }
-      }
-      const death = actions.get('death');
-      if (death) {
-        death.setLoop(THREE.LoopOnce, 1);
-        death.clampWhenFinished = true;
-      }
-      rig.glbMixer = mixer;
-      rig.glbActions = actions;
+    void getSoldierAnimationClips().then((clips) => {
+      if (rig.glbObj !== root || rig.glbMixer || clips.length === 0) return;
+      const built = buildSoldierActions(root, clips);
+      if (!built) return;
+      rig.glbMixer = built.mixer;
+      rig.glbActions = built.actions;
       rig.glbAction = null;
-      const initial = rig.deadPose && actions.has('death') ? 'death' : 'idle';
-      const act = actions.get(initial);
+      rig.glbOverlayKey = null;
+      rig.glbOverlayTimer = 0;
+      const initial: SoldierActionKey =
+        rig.deadPose && built.actions.has('death') ? 'death' : 'idle';
+      const act = built.actions.get(initial);
       if (act) {
         act.play();
         rig.glbAction = initial;
@@ -893,52 +859,111 @@ export class RemoteOperators {
     });
   }
 
+  /** Play a one-shot overlay (shoot/reload/hit) over the avatar's base pose. */
+  private playOverlay(rig: GlbAnimRig, key: SoldierActionKey): void {
+    const actions = rig.glbActions;
+    if (!actions || rig.deadPose) return;
+    const act = actions.get(key);
+    if (!act) return;
+    if (rig.glbOverlayKey === key && (rig.glbOverlayTimer ?? 0) > 0) return;
+    if (rig.glbOverlayKey && rig.glbOverlayKey !== key) {
+      actions.get(rig.glbOverlayKey)?.fadeOut(0.08);
+    }
+    const base = rig.glbAction ? actions.get(rig.glbAction) : null;
+    if (base) base.fadeOut(0.1);
+    act.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.08).play();
+    rig.glbOverlayKey = key;
+    rig.glbOverlayTimer = act.getClip().duration;
+    if (key === 'shoot' && rig.glbWeapon) rig.glbWeapon.recoil = 1;
+  }
+
   /** Triggers a one-shot shoot animation on a remote GLB avatar. */
   playShot(id: string): void {
     const rig = this.rigs.get(id);
     if (!rig?.glbActions || rig.deadPose) return;
-    const shoot = rig.glbActions.get('shoot');
-    const current = rig.glbAction ? rig.glbActions.get(rig.glbAction) : null;
-    if (!shoot || shoot === current) return;
-    if (current) current.fadeOut(0.06);
-    shoot.reset().setLoop(THREE.LoopOnce, 1).fadeIn(0.06).play();
-    rig.shootTimer = 0.45;
+    this.playOverlay(rig, 'shoot');
   }
 
   /** Advances all avatar mixers — call once per rendered frame. */
-  update(dt: number): void {
+  update(dt: number, playerPos?: THREE.Vector3): void {
     for (const [, rig] of this.rigs) {
       const mixer = rig.glbMixer;
       const actions = rig.glbActions;
       if (!mixer || !actions || actions.size === 0) continue;
 
-      if ((rig.shootTimer ?? 0) > 0) {
-        rig.shootTimer = (rig.shootTimer ?? 0) - dt;
-        if (rig.shootTimer <= 0) {
-          // Let the base locomotion action resume after the shot one-shot.
-          const baseKey = rig.deadPose ? 'death' : rig.moving ? 'run' : 'idle';
-          const base = actions.get(baseKey);
-          const shoot = actions.get('shoot');
-          if (shoot) shoot.fadeOut(0.15);
-          if (base && base !== shoot) base.reset().fadeIn(0.15).play();
-          rig.glbAction = baseKey;
-        }
-      } else {
-        let desired = 'idle';
-        if (rig.deadPose) desired = actions.has('death') ? 'death' : 'idle';
-        else if (rig.moving) desired = actions.has('run') ? 'run' : actions.has('walk') ? 'walk' : 'idle';
-        if (desired !== rig.glbAction) {
-          const prev = rig.glbAction ? actions.get(rig.glbAction) : null;
-          const next =
-            actions.get(desired) ?? actions.get('idle') ?? actions.values().next().value;
-          if (next && next !== prev) {
-            next.reset().fadeIn(0.18).play();
-            if (prev) prev.fadeOut(0.18);
-            rig.glbAction = desired;
-          }
+      // Overlay lifecycle.
+      if ((rig.glbOverlayTimer ?? 0) > 0) {
+        rig.glbOverlayTimer = (rig.glbOverlayTimer ?? 0) - dt;
+        if (rig.glbOverlayTimer <= 0) {
+          rig.glbOverlayTimer = 0;
+          const overlay = rig.glbOverlayKey ? actions.get(rig.glbOverlayKey) : null;
+          if (overlay) overlay.fadeOut(0.15);
+          rig.glbOverlayKey = null;
+          const base = rig.glbAction ? actions.get(rig.glbAction) : actions.get('idle');
+          if (base) base.fadeIn(0.18);
         }
       }
+      const overlayActive = (rig.glbOverlayTimer ?? 0) > 0;
+
+      // Reload one-shot triggers on the rising edge of the reloading flag.
+      if (rig.reloading && !rig.reloadWas) this.playOverlay(rig, 'reload');
+      rig.reloadWas = Boolean(rig.reloading);
+
+      let desired: SoldierActionKey = 'idle';
+      if (rig.deadPose) {
+        desired = actions.has('death') ? 'death' : 'idle';
+      } else if (rig.crouch) {
+        desired = rig.moving
+          ? actions.has('crouchMove')
+            ? 'crouchMove'
+            : actions.has('walk')
+              ? 'walk'
+              : 'idle'
+          : actions.has('crouchIdle')
+            ? 'crouchIdle'
+            : 'idle';
+      } else if (rig.ads) {
+        desired = actions.has('aim') ? 'aim' : 'idle';
+      } else if (rig.moving) {
+        desired = actions.has('run') ? 'run' : actions.has('walk') ? 'walk' : 'idle';
+      }
+      if (!actions.has(desired)) desired = 'idle';
+
+      if (desired !== rig.glbAction) {
+        const prev = rig.glbAction ? actions.get(rig.glbAction) : null;
+        const next = actions.get(desired) ?? actions.get('idle');
+        if (next && next !== prev) {
+          if (overlayActive) next.play();
+          else next.reset().fadeIn(0.18).play();
+          if (prev) prev.fadeOut(0.18);
+          rig.glbAction = desired;
+        }
+      } else if (!overlayActive) {
+        const cur = actions.get(desired);
+        if (cur && cur.weight < 0.99) cur.fadeIn(0.1);
+      }
       mixer.update(dt);
+
+      // Two-hand weapon constraint (IK + aim). Distance-gated like enemies.
+      const w = rig.glbWeapon;
+      if (w && (!playerPos || rig.group.position.distanceToSquared(playerPos) < 60 * 60)) {
+        const activeKey =
+          (rig.glbOverlayTimer ?? 0) > 0 && rig.glbOverlayKey
+            ? rig.glbOverlayKey
+            : rig.glbAction ?? 'idle';
+        const reloadClip = actions.get('reload')?.getClip();
+        const reloadT =
+          rig.glbOverlayKey === 'reload' && reloadClip && reloadClip.duration > 0
+            ? 1 - (rig.glbOverlayTimer ?? 0) / reloadClip.duration
+            : -1;
+        updateWeaponRig(w, {
+          aim: rig.ads === true && !rig.deadPose,
+          aimTarget: null,
+          ik: rig.deadPose ? 0 : SOLDIER_IK_WEIGHTS[activeKey] ?? 1,
+          reloadT,
+          dt,
+        });
+      }
     }
   }
 

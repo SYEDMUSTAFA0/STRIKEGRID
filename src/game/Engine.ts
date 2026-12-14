@@ -14,6 +14,7 @@ import {
   computeDirectionalDamageAngle,
   computeExplosionSplashDamage,
   getLevelConfig,
+  getMissionThreatWave,
   getRadiationIntensityAt,
   getSurfaceFloorHeight,
   getZoneAt,
@@ -26,13 +27,15 @@ import { Weapons } from './Weapons';
 import { Enemies } from './Enemies';
 import { VehicleController } from './Vehicle';
 import { RemoteOperators, StrikeChannel } from './multiplayer';
-import { getLoadedModelCount } from './modelAssets';
+import { MissionDirector, getMission, getMissionRetryCheckpoint, recordMissionResult, tryMissionSpawn } from './mission';
+import { configureModelLoader, getLoadedModelCount } from './modelAssets';
 import { getSelectedCharacterId } from './characters';
 import type { MpEvent, MpPeerInfo, MpPose } from './multiplayer';
 import type {
   GamePhase,
   GameSettings,
   HudRadarBlip,
+  HudObjectiveBlip,
   HudSnapshot,
   KillFeedEntry,
   MapId,
@@ -178,9 +181,46 @@ export class Engine {
   private readonly _playerFwdXZ = { x: 0, z: -1 };
   private defeatBeatTimer = 0;
   private isDefeatPending = false;
+  /** Operation Blackout campaign director (null in wave-ops mode). */
+  private mission: MissionDirector | null = null;
+  private missionResult: { name: string; stars: number; timeSec: number; accuracy: number } | null = null;
+  private missionCheckpoint = 0;
+  private missionCheckpointId: string | null = null;
+  private lastMissionIndex = 0;
+  private missionSpawnRetryAt = 0;
+  private missionInteractionAvailable = false;
+  private pendingMissionDeaths: Array<{ id: string; group: string }> = [];
+
+  private missionCanInteractNow(): boolean {
+    return Boolean(this.mission?.currentObjective?.kind === 'interact' && this.mission.isEncounterReady && this.enemies.getAliveCount() === 0);
+  }
 
   private frameId = 0;
   private isDisposed = false;
+  private frameCallbackPending = false;
+  private frameCallbackCount = 0;
+  private rafCallbackCount = 0;
+  private scheduleOverlapCount = 0;
+  private lastFrameTimestamp = 0;
+  private lastFrameRawDelta = 0;
+  private lastFrameUsedDelta = 0;
+  private averageFrameTimeMs = 0;
+  private lastEngineUpdateTimestamp = 0;
+  private lastEngineUpdateDelta = 0;
+  private playingStateUpdateCount = 0;
+  private enemyUpdateCount = 0;
+  private lastUpdateCpuMs = 0;
+  private lastRendererCpuMs = 0;
+  private lastPostProcessCpuMs = 0;
+  private composerPassCpuMs: Record<string, number> = {};
+  private lastRuntimeError: string | null = null;
+  private readonly loopErrorListener = (event: ErrorEvent): void => {
+    this.lastRuntimeError = `${event.message} (${event.filename}:${event.lineno}:${event.colno})`;
+  };
+  private readonly loopRejectionListener = (event: PromiseRejectionEvent): void => {
+    this.lastRuntimeError = `Unhandled rejection: ${String(event.reason)}`;
+  };
+  private loopDiagnosticsReader: (() => Record<string, unknown>) | null = null;
   private lastTimestamp = 0;
   private perfFps = 0;
   private perfFpsMin = 0;
@@ -198,6 +238,7 @@ export class Engine {
   private titleTourAngle: number;
   private previewWeapon: WeaponId = 'rifle';
   private resizeObserver: ResizeObserver;
+  private wasHidden = false;
 
   private readonly onHudUpdate: (snapshot: HudSnapshot) => void;
 
@@ -219,6 +260,7 @@ export class Engine {
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    configureModelLoader(this.renderer);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = MAP_LIGHTING_PROFILES[this.settings.mapId].exposure;
     this.basePixelRatio = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2);
@@ -254,6 +296,7 @@ export class Engine {
       this.gradePass = new ShaderPass(CINEMATIC_GRADE_SHADER);
       this.composer.addPass(this.gradePass);
       this.composer.addPass(new OutputPass());
+      this.instrumentComposerPasses();
     }
 
     this.sound = new SoundEngine();
@@ -267,7 +310,59 @@ export class Engine {
       () => this.sound.playGrenadeBounce(),
       (urgent) => this.sound.playGrenadeBeep(urgent),
     );
+    this.world.setMissionTargetDestroyedHandler((id) => {
+      if (this.mission?.recordKill('depot', id)) this.emitHudSnapshot();
+    });
     document.body.dataset.map = this.settings.mapId;
+
+    // Diagnostics hook (F3 perf overlay reads the same counters): lets QA
+    // scripts and the debug console sample renderer.info / scene census.
+    (window as unknown as { __sgEngine?: Engine }).__sgEngine = this;
+    if (import.meta.env.DEV) {
+      this.loopDiagnosticsReader = () => ({
+        frameCallbackCount: this.frameCallbackCount,
+        rafCallbackCount: this.rafCallbackCount,
+        scheduler: 'requestAnimationFrame',
+        softwareGl: this.isSoftwareGl,
+        webglRenderer: (() => {
+          const gl = this.renderer.getContext();
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+        })(),
+        lastFrameTimestamp: this.lastFrameTimestamp,
+        lastFrameRawDelta: this.lastFrameRawDelta,
+        lastFrameUsedDelta: this.lastFrameUsedDelta,
+        averageFps: this.averageFrameTimeMs > 0 ? 1000 / this.averageFrameTimeMs : 0,
+        averageFrameTimeMs: this.averageFrameTimeMs,
+        lastEngineUpdateTimestamp: this.lastEngineUpdateTimestamp,
+        lastEngineUpdateDelta: this.lastEngineUpdateDelta,
+        playingStateUpdateCount: this.playingStateUpdateCount,
+        enemyUpdateCount: this.enemyUpdateCount,
+        enemyLosRaycasts: this.enemies.getLosRaycastCount(),
+        enemyShotRaycasts: this.enemies.getShotRaycastCount(),
+        weaponRaycasts: this.weapons.getRaycastQueryCount(),
+        animationMixerUpdates: this.enemies.getMixerUpdateCount(),
+        lastUpdateCpuMs: this.lastUpdateCpuMs,
+        lastRendererCpuMs: this.lastRendererCpuMs,
+        lastPostProcessCpuMs: this.lastPostProcessCpuMs,
+        canvasPixels: `${this.renderer.domElement.width}x${this.renderer.domElement.height}`,
+        devicePixelRatio: window.devicePixelRatio,
+        renderPixelRatio: this.renderer.getPixelRatio(),
+        gameState: this.phase,
+        missionElapsedTime: this.mission?.hud().timeSec ?? 0,
+        pageVisibility: document.visibilityState,
+        pointerLock: document.pointerLockElement === this.renderer.domElement,
+        pauseState: this.phase === 'paused',
+        activeAnimationLoops: this.frameCallbackPending ? 1 : 0,
+        renderCalls: this.renderer.info.render.calls,
+        renderTriangles: this.renderer.info.render.triangles,
+        scheduleOverlapCount: this.scheduleOverlapCount,
+        lastRuntimeError: this.lastRuntimeError,
+      });
+      (window as unknown as { __sgLoopDiagnostics?: () => Record<string, unknown> }).__sgLoopDiagnostics = this.loopDiagnosticsReader;
+      window.addEventListener('error', this.loopErrorListener);
+      window.addEventListener('unhandledrejection', this.loopRejectionListener);
+    }
 
     this.player = new Player(this.camera, this.renderer.domElement, this.sound, () => {
       if (this.phase === 'playing') {
@@ -298,9 +393,80 @@ export class Engine {
 
     this.enterTitleMode();
 
+    // Dev-only inspection hook for automated/runtime verification.
+    if (import.meta.env.DEV) {
+      (window as unknown as { __sgGame?: unknown }).__sgGame = {
+        enemies: () => this.enemies.getDebugActors(),
+        mixerCount: () => this.enemies.getExtMixerCount(),
+        phase: () => this.phase,
+        player: () => this.player,
+        vehicles: () =>
+          this.world.drivableVehicles.map((v) => ({
+            id: v.id,
+            kind: v.kind,
+            label: v.label,
+            wheels: v.wheels.length,
+            glbWheels: v.wheels.filter((w) => w.name.startsWith('glbWheelPivot')).length,
+            hasGlb: !!v.group.getObjectByName('optionalVehicleModel'),
+            error: v.group.userData.vehicleModelError ?? null,
+            wheelDebug: v.group.userData.glbWheelDebug ?? null,
+            probe: (() => {
+              const p = v.wheels.find((w) => w.name.startsWith('glbWheelPivot'));
+              if (!p) return null;
+              p.updateWorldMatrix(true, false);
+              return {
+                name: p.name,
+                pos: [+p.getWorldPosition(new THREE.Vector3()).x.toFixed(2), +p.getWorldPosition(new THREE.Vector3()).y.toFixed(2), +p.getWorldPosition(new THREE.Vector3()).z.toFixed(2)],
+                rotX: +p.rotation.x.toFixed(3),
+                childCount: p.children.length,
+              };
+            })(),
+            wheelNodes: (() => {
+              const r = v.group.getObjectByName('optionalVehicleModel');
+              const n: string[] = [];
+              r?.traverse((o) => {
+                if (/wheel|rad|felge|reifen/i.test(o.name)) n.push(o.name);
+              });
+              return n.slice(0, 12);
+            })(),
+          })),
+        turrets: () =>
+          ((this.world as unknown as {
+            vehicleTurrets?: Array<{ pivot: THREE.Object3D; restWorldYaw: number }>;
+          }).vehicleTurrets ?? []).map(
+            (t) => {
+              t.pivot.updateWorldMatrix(true, false);
+              const p = t.pivot.getWorldPosition(new THREE.Vector3());
+              const barrel = t.pivot.children[0]?.getWorldDirection(new THREE.Vector3());
+              const pp = this.player.position;
+              const targetYaw = Math.atan2(pp.x - p.x, pp.z - p.z);
+              const aimYaw = barrel ? Math.atan2(barrel.x, barrel.z) : null;
+              return {
+                pos: [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)],
+                rotY: +t.pivot.rotation.y.toFixed(3),
+                aimErr:
+                  aimYaw === null
+                    ? null
+                    : +(((aimYaw - targetYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI).toFixed(3),
+              };
+            },
+          ),
+        patrol: () => {
+          const pv = (this.world as unknown as {
+            patrolVehicle?: { wheels: THREE.Object3D[] } | null;
+          }).patrolVehicle;
+          if (!pv) return null;
+          const p = pv.wheels.find((w) => w.name.startsWith('glbWheelPivot'));
+          return p ? { wheels: pv.wheels.length, rotX: +p.rotation.x.toFixed(3) } : { wheels: pv.wheels.length, rotX: null };
+        },
+        loadedModels: () => getLoadedModelCount(),
+      };
+    }
+
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
     window.addEventListener('resize', this.handleResizeBound);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.lastTimestamp = performance.now();
     window.addEventListener('keydown', this.handlePerfKey);
@@ -321,6 +487,19 @@ export class Engine {
     }
     if (this.perfOverlay) this.perfOverlay.style.display = this.perfEnabled ? 'block' : 'none';
   };
+
+  private instrumentComposerPasses(): void {
+    if (!this.composer) return;
+    for (const pass of this.composer.passes) {
+      const name = pass.constructor.name;
+      const original = pass.render.bind(pass);
+      pass.render = (...args: Parameters<typeof pass.render>): void => {
+        const start = performance.now();
+        original(...args);
+        this.composerPassCpuMs[name] = performance.now() - start;
+      };
+    }
+  }
 
   private updatePerfOverlay(rawDt: number): void {
     if (rawDt > 0.0001) {
@@ -345,16 +524,35 @@ export class Engine {
     const info = this.renderer.info.render;
     const mem = this.renderer.info.memory;
     this.perfOverlay.textContent =
-      `${this.perfFps.toFixed(0)} fps (min ${this.perfFpsMin.toFixed(0)})  |  ${(rawDt * 1000).toFixed(1)} ms  |  ` +
+      `${(this.averageFrameTimeMs > 0 ? 1000 / this.averageFrameTimeMs : 0).toFixed(0)} avg fps (min ${this.perfFpsMin.toFixed(0)})  |  ` +
+      `last ${(rawDt * 1000).toFixed(1)} ms / avg ${this.averageFrameTimeMs.toFixed(1)} ms  |  ` +
       `map ${this.settings.mapId}  |  phase ${this.phase}\n` +
       `${info.calls} draws  |  ${(info.triangles / 1000).toFixed(1)}k tris  |  ` +
       `${mem.geometries} geo  |  ${mem.textures} tex  |  ${meshes} meshes (${shadowCasters} shadow)\n` +
       `enemies ${this.enemies.getAliveCount()}  |  mixers ${this.enemies.getExtMixerCount()}  |  ` +
-      `glb ${getLoadedModelCount()}  |  res ${(this.renderer.getPixelRatio() * (this.container.clientWidth || 1)).toFixed(0)}px`;
+      `AI ${this.enemyUpdateCount}  |  LOS/shot ray ${this.enemies.getLosRaycastCount()}/${this.enemies.getShotRaycastCount()}  |  weapon ray ${this.weapons.getRaycastQueryCount()}\n` +
+      `mix updates ${this.enemies.getMixerUpdateCount()}  |  update CPU ${this.lastUpdateCpuMs.toFixed(1)} ms  |  render CPU ${this.lastRendererCpuMs.toFixed(1)} ms  |  composer ${this.lastPostProcessCpuMs.toFixed(1)} ms\n` +
+      `passes R/B/G/O ${['RenderPass','UnrealBloomPass','ShaderPass','OutputPass'].map(n => `${this.composerPassCpuMs[n]?.toFixed(1) ?? '0.0'}`).join('/')} ms\n` +
+      `shadow ${this.renderer.shadowMap.enabled ? (this.settings.quality === 'high' ? '2048' : '1024') : 'off'}  |  DPR ${window.devicePixelRatio.toFixed(2)} / ${this.renderer.getPixelRatio().toFixed(2)}  |  canvas ${this.renderer.domElement.width}x${this.renderer.domElement.height}  |  glb ${getLoadedModelCount()}`;
     this.perfOverlay.style.whiteSpace = 'pre';
   }
 
   private handleResizeBound = () => this.handleResize();
+
+  private handleVisibilityChange = (): void => {
+    this.lastTimestamp = performance.now();
+    if (document.visibilityState === 'hidden') {
+      this.wasHidden = true;
+      if (this.phase === 'playing') this.pauseGame();
+      else this.player.clearInputs();
+      return;
+    }
+    if (this.wasHidden) {
+      this.wasHidden = false;
+      this.lastTimestamp = performance.now();
+      if (this.phase === 'paused') this.emitHudSnapshot();
+    }
+  };
 
   private handleResize(): void {
     if (this.isDisposed) return;
@@ -533,6 +731,20 @@ export class Engine {
     this.damageIndicators = [];
     this.isDefeatPending = false;
     this.defeatBeatTimer = 0;
+    this.missionSpawnRetryAt = this.elapsed;
+
+    // Operation Blackout: attach the campaign director when the selected
+    // mission belongs to this map. Wave-ops deploys leave it null.
+    const missionSpec = getMission(this.settings.missionId ?? null);
+    const retryCheckpoint = getMissionRetryCheckpoint(missionSpec?.id ?? null, this.missionCheckpointId, this.missionCheckpoint);
+    this.missionCheckpoint = retryCheckpoint;
+    this.missionCheckpointId = missionSpec?.id ?? null;
+    this.mission = missionSpec && missionSpec.mapId === this.settings.mapId
+      ? new MissionDirector(missionSpec)
+      : null;
+    this.mission?.restoreCheckpoint(retryCheckpoint);
+    this.lastMissionIndex = this.mission?.currentIndex ?? 0;
+    this.missionResult = null;
 
     this.player.reset(MAP_SPECS[this.settings.mapId].playerSpawn);
     this.weapons.reset();
@@ -544,13 +756,94 @@ export class Engine {
     this.weapons.setVisible(true);
     this.world.clearPickups();
     this.world.clearDecals();
-    this.enemies.spawnWave(this.wave, this.player.position, this.settings.level);
+    // Mission mode opens with the first objective's assigned encounter wave
+    // (or a difficulty-scaled wave when the objective has none).
+    const initialWave = this.mission
+      ? (this.mission.currentObjective?.spawnWave ?? this.mission.mission.difficultyLevel)
+      : this.wave;
+    this.wave = initialWave;
+    this.spawnMissionEncounter(initialWave);
 
     if (requestLock) {
       this.player.lockPointer();
     }
     this.renderNow();
     this.emitHudSnapshot();
+  }
+
+  private spawnMissionEncounter(wave: number): void {
+    if (!this.mission) { this.enemies.spawnWave(wave, this.player.position, this.settings.level); return; }
+    const objective = this.mission.currentObjective;
+    const encounterOrigin = objective?.x !== undefined && objective.z !== undefined
+      ? new THREE.Vector3(objective.x, 0, objective.z)
+      : this.player.position;
+    // Mission 2's depot targets are World props, never an enemy wave. On a
+    // checkpoint deploy, reset the encounter to its authored empty state.
+    if (objective?.kind === 'kill' && objective.targetGroup === 'depot') {
+      this.enemies.clearAll();
+      this.mission.acknowledgeSpawnWave(wave);
+      this.mission.setEncounterReady(true);
+      return;
+    }
+    const result = tryMissionSpawn<string>(wave, (requestedWave) => {
+      if (objective?.kind === 'kill' && objective.targetGroup === 'armour' && objective.targetIds?.length) {
+        this.enemies.clearAll();
+        return this.enemies.spawnMissionTarget(getMissionThreatWave(requestedWave, this.settings.level), encounterOrigin, this.settings.level, 'armour', objective.targetIds)
+          .filter((id) => this.enemies.hasMissionTarget('armour', id));
+      } else {
+        const avoidPlayer = encounterOrigin.distanceTo(this.player.position) > 16 ? this.player.position : undefined;
+        this.enemies.spawnWave(getMissionThreatWave(requestedWave, this.settings.level), encounterOrigin, this.settings.level, avoidPlayer, true);
+        return this.enemies.getAliveCount() > 0 ? [String(requestedWave)] : [];
+      }
+    }, (resultItems) => objective?.kind === 'kill' && objective.targetGroup === 'armour'
+      ? resultItems.length === objective.targetIds?.length
+      : resultItems.length > 0);
+    if (result.ok) this.mission.acknowledgeSpawnWave(wave);
+    else {
+      this.mission.retrySpawnWave(wave);
+      this.missionSpawnRetryAt = this.elapsed + 1;
+      console.error('[mission] encounter spawn failed; request remains pending', wave);
+    }
+    if (result.ok && objective?.requiresEncounterClear) this.mission.setEncounterStarted();
+    const current = this.mission.currentObjective;
+    if (current?.kind === 'kill' && current.targetGroup === 'armour') this.mission.setEncounterReady(this.enemies.getAliveCount() === 0);
+  }
+
+  private resetCurrentMissionObjective(): void {
+    const mission = this.mission;
+    if (!mission) return;
+    mission.restoreCheckpoint(this.missionCheckpoint);
+    this.lastMissionIndex = mission.currentIndex;
+    const objective = mission.currentObjective;
+    this.world.restoreMissionTargets(objective?.kind === 'kill' ? objective.requiredTargetIds ?? [] : []);
+    this.enemies.clearAll();
+    const wave = objective?.spawnWave ?? mission.mission.difficultyLevel;
+    this.wave = wave;
+    if (objective?.kind === 'kill' && objective.targetGroup === 'depot') {
+      mission.acknowledgeSpawnWave(wave);
+      mission.setEncounterReady(true);
+    } else {
+      this.spawnMissionEncounter(wave);
+    }
+    this.emitHudSnapshot();
+  }
+
+  private refreshMissionProgress(): void {
+    const mission = this.mission;
+    if (!mission) return;
+    const complete = mission.update(0, this.player.position.x, this.player.position.z, this.enemies.getAliveCount() === 0);
+    if (mission.currentIndex !== this.lastMissionIndex) {
+      this.lastMissionIndex = mission.currentIndex;
+      this.missionCheckpoint = mission.checkpoint();
+    }
+    this.emitHudSnapshot();
+    if (complete || mission.isComplete) this.completeMission();
+  }
+
+  private flushMissionDeaths(): void {
+    const deaths = this.pendingMissionDeaths.splice(0);
+    for (const target of deaths) this.mission?.recordKill(target.group, target.id);
+    if (deaths.length) this.refreshMissionProgress();
   }
 
   pauseGame(): void {
@@ -587,31 +880,16 @@ export class Engine {
 
   private scheduleNextFrame(): void {
     if (this.isDisposed) return;
-    if (this.isSoftwareGl) {
-      this.afterDraw(() => this.tick());
-    } else {
-      this.frameId = requestAnimationFrame(() => this.tick());
+    if (this.frameCallbackPending) {
+      this.scheduleOverlapCount++;
+      return;
     }
-  }
-
-  private afterDraw(cb: () => void): void {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
-    const poll = () => {
-      if (this.isDisposed) {
-        if (sync) gl.deleteSync(sync);
-        return;
-      }
-      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-      if (state === gl.UNSIGNALED) {
-        this.frameId = window.setTimeout(poll, 5);
-      } else {
-        if (sync) gl.deleteSync(sync);
-        this.frameId = window.setTimeout(cb, 80);
-      }
+    this.frameCallbackPending = true;
+    const runFrame = () => {
+      this.frameCallbackPending = false;
+      this.tick();
     };
-    this.frameId = window.setTimeout(poll, 5);
+    this.frameId = requestAnimationFrame(runFrame);
   }
 
   private tick(): void {
@@ -619,27 +897,44 @@ export class Engine {
     const now = performance.now();
     const rawDt = (now - this.lastTimestamp) / 1000;
     this.lastTimestamp = now;
-    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    this.lastFrameRawDelta = rawDt;
+    this.frameCallbackCount++;
+    this.rafCallbackCount++;
+    this.lastFrameTimestamp = now;
+    const frameMs = rawDt * 1000;
+    this.averageFrameTimeMs = this.averageFrameTimeMs === 0 ? frameMs : this.averageFrameTimeMs * 0.9 + frameMs * 0.1;
+    // Keep a safety cap for long stalls, but do not discard ordinary 50–100ms
+    // frames. The old 50ms ceiling made mission time run 20–30% slow at the
+    // 13–18 FPS this scene sustains on mid-range rendering paths.
+    const dt = Math.min(Math.max(rawDt, 0.001), 0.1);
+    this.lastFrameUsedDelta = dt;
     this.elapsed += dt;
 
+    const updateStart = performance.now();
     if (this.phase === 'title') {
       this.updateTitleTour(dt);
     } else if (this.phase === 'playing') {
       this.updatePlaying(dt);
     } else if (this.phase === 'levelclear') {
-      this.world.update(dt, this.elapsed);
+      this.world.update(dt, this.elapsed, undefined, this.player.position);
       this.enemies.update(dt, this.player, false, () => {});
     }
+    this.lastUpdateCpuMs = performance.now() - updateStart;
 
     if (this.gradePass) {
       this.gradePass.material.uniforms.uTime.value = this.elapsed;
     }
     this.renderer.info.reset();
+    const rendererStart = performance.now();
     if (this.composer && !this.isSoftwareGl) {
+      const postStart = performance.now();
       this.composer.render();
+      this.lastPostProcessCpuMs = performance.now() - postStart;
     } else {
+      this.lastPostProcessCpuMs = 0;
       this.renderer.render(this.scene, this.camera);
     }
+    this.lastRendererCpuMs = performance.now() - rendererStart;
     this.updatePerfOverlay(rawDt);
 
     this.adaptResolution(rawDt);
@@ -745,6 +1040,7 @@ export class Engine {
       outcome.explosionRadius,
       outcome.explosionDamage,
     );
+    this.pendingMissionDeaths.push(...this.enemies.drainMissionKills());
     let blastKills = 0;
     for (const br of blastResults) {
       if (br.killed) {
@@ -798,6 +1094,7 @@ export class Engine {
       evt.radius,
       evt.maxDamage,
     );
+    this.pendingMissionDeaths.push(...this.enemies.drainMissionKills());
     let fragKills = 0;
     for (const br of blastResults) {
       if (br.killed) {
@@ -837,14 +1134,18 @@ export class Engine {
   }
 
   private updatePlaying(rawDt: number): void {
+    this.playingStateUpdateCount++;
+    this.lastEngineUpdateTimestamp = performance.now();
+    this.lastEngineUpdateDelta = rawDt;
     if (this.isDefeatPending) {
       this.defeatBeatTimer -= rawDt;
       this.damageFlash = Math.min(1, this.damageFlash + rawDt * 1.5);
       this.camera.rotation.z = THREE.MathUtils.damp(this.camera.rotation.z, 0.28, 8, rawDt);
       this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, 0.55, 7, rawDt);
-      this.world.update(rawDt, this.elapsed, (evt) => this.handleFragDetonation(evt));
+      this.world.update(rawDt, this.elapsed, (evt) => this.handleFragDetonation(evt), this.player.position);
       if (this.defeatBeatTimer <= 0) {
         this.isDefeatPending = false;
+        if (this.mission) this.resetCurrentMissionObjective();
         this.triggerGameOver();
       }
       return;
@@ -873,7 +1174,7 @@ export class Engine {
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= rawDt;
-      this.world.update(rawDt * 0.15, this.elapsed, (evt) => this.handleFragDetonation(evt));
+      this.world.update(rawDt * 0.15, this.elapsed, (evt) => this.handleFragDetonation(evt), this.player.position);
       return;
     }
 
@@ -941,6 +1242,19 @@ export class Engine {
       if (interactPressed && this.nearVehicle && !this.nearVehicle.occupied) {
         this.enterVehicle(this.nearVehicle);
       }
+      const missionObj = this.mission?.currentObjective;
+      this.missionInteractionAvailable = false;
+      if (missionObj?.kind === 'interact' && missionObj.interactionId) {
+        const interaction = this.world.canInteract(missionObj.interactionId, this.player.position, this.enemies.getAliveCount() === 0);
+        this.missionInteractionAvailable = interaction.available && this.missionCanInteractNow();
+      }
+      if (interactPressed && missionObj?.kind === 'interact' && missionObj.interactionId) {
+        const interaction = this.world.canInteract(missionObj.interactionId, this.player.position, this.enemies.getAliveCount() === 0);
+        if (this.missionInteractionAvailable && this.mission!.interact(missionObj.interactionId, interaction.inRange, interaction.lineOfSight, this.enemies.getAliveCount() === 0)) {
+          this.sound.playPickup();
+          this.refreshMissionProgress();
+        }
+      }
 
       const weaponOut = this.weapons.update(
       dt,
@@ -959,6 +1273,8 @@ export class Engine {
 
         if (killed && res) {
           this.kills++;
+          const targetActor = this.enemies.reportMissionKill(hit.enemyId);
+          if (targetActor) this.pendingMissionDeaths.push(targetActor);
           if (hit.isCrit) this.headshots++;
           const waveFinished = this.enemies.getAliveCount() === 0;
           this.hitstopTimer = waveFinished ? 0.05 : 0.036;
@@ -1014,9 +1330,11 @@ export class Engine {
       crosshairSpreadPx = weaponOut.crosshairSpreadPx;
     }
 
+    this.enemyUpdateCount++;
     this.enemies.update(dt, this.player, false, (dmg, attackerPos) => {
       this.applyPlayerHit(dmg, attackerPos);
     });
+    this.pendingMissionDeaths.push(...this.enemies.drainMissionKills());
 
     for (let i = this.world.pickups.length - 1; i >= 0; i--) {
       const p = this.world.pickups[i];
@@ -1096,6 +1414,8 @@ export class Engine {
           dead: this.player.health <= 0 || this.isDefeatPending,
           moving: horizSpeed > 0.8,
           ads: this.player.isAds,
+          crouch: this.player.isCrouching || this.player.isSliding,
+          reloading: this.weapons.isReloading,
           model: getSelectedCharacterId(),
         };
         this.mpChannel.broadcastPose(pose);
@@ -1128,12 +1448,46 @@ export class Engine {
             ads: false,
           });
         }
-        this.remoteOps?.update(rawDt);
+        this.remoteOps?.update(rawDt, this.player.position);
       }
     }
 
+    // Campaign mission objective tracking (Operation Blackout). Reach
+    // objectives advance on position; objective waves spawn on activation.
+    if (this.mission && this.phase === 'playing') {
+      this.flushMissionDeaths();
+      const alive = this.enemies.getAliveCount();
+      const finished = this.mission.update(dt, this.player.position.x, this.player.position.z, alive === 0);
+      const objWave = this.mission.pendingSpawnWave();
+      if (objWave !== null && this.elapsed >= this.missionSpawnRetryAt) {
+        this.wave = objWave;
+        this.waveBannerTimer = 2.4;
+        const objective = this.mission.currentObjective;
+        const encounterEmpty = objective?.kind === 'kill' && objective.targetGroup === 'depot';
+        if (encounterEmpty) {
+          this.mission.acknowledgeSpawnWave(objWave);
+          if (alive === 0) this.mission.setEncounterReady(true);
+          else this.mission.setEncounterStarted();
+        } else this.spawnMissionEncounter(objWave);
+        this.sound.playWaveSwell();
+        this.missionCheckpoint = this.mission.checkpoint();
+        this.emitHudSnapshot();
+      }
+      if (this.mission.isComplete) { this.completeMission(); return; }
+      if (finished) {
+        this.completeMission();
+        return;
+      }
+      if (this.mission.currentIndex !== this.lastMissionIndex) {
+        this.lastMissionIndex = this.mission.currentIndex;
+        this.missionCheckpoint = this.mission.checkpoint();
+        this.emitHudSnapshot(crosshairSpreadPx);
+      }
+      if (alive === 0 && this.mission.currentWave !== null) this.mission.encounterCleared();
+    }
+
     const alive = this.enemies.getAliveCount();
-    if (alive === 0) {
+    if (alive === 0 && !this.mission) {
       if (this.waveClearDelay <= 0) {
         this.waveClearDelay = 2.2;
         this.waveClearBannerTimer = 1.65;
@@ -1157,7 +1511,7 @@ export class Engine {
       }
     }
 
-    this.world.update(dt, this.elapsed, (evt) => this.handleFragDetonation(evt));
+    this.world.update(dt, this.elapsed, (evt) => this.handleFragDetonation(evt), this.player.position);
 
     this.killFeed = this.killFeed.filter((k) => this.elapsed - k.timestamp < 4.5);
 
@@ -1166,6 +1520,29 @@ export class Engine {
       this.hudEmitAccum = 0;
       this.emitHudSnapshot(crosshairSpreadPx);
     }
+  }
+
+  /** Campaign mission finished — score it, persist progress, show debrief. */
+  private completeMission(): void {
+    const m = this.mission;
+    if (!m || this.phase !== 'playing') return;
+    const hud = m.hud();
+    const accuracy = this.shotsFired > 0 ? this.shotsHit / this.shotsFired : 0;
+    const { stars } = recordMissionResult(m.mission, {
+      timeSec: hud.timeSec,
+      accuracy,
+      headshots: this.headshots,
+      kills: this.kills,
+      deaths: 0,
+    });
+    this.missionResult = {
+      name: m.mission.name,
+      stars,
+      timeSec: hud.timeSec,
+      accuracy,
+    };
+    this.sound.playWaveSwell();
+    this.completeLevel();
   }
 
   private completeLevel(): void {
@@ -1348,6 +1725,29 @@ export class Engine {
       radarBlips.push({ id: u.id, dx, dz, role: u.role, firing: u.firing });
     }
 
+    const missionInfo = this.mission?.hud() ?? null;
+    const objective = this.mission?.currentObjective;
+    const worldMarkers: Array<{ id: string; x: number; z: number; target: boolean }> = [];
+    if (missionInfo?.marker) {
+      worldMarkers.push({ id: objective?.id ?? 'objective', ...missionInfo.marker, target: false });
+    } else if (objective?.kind === 'kill' && objective.targetGroup === 'depot') {
+      for (const id of objective.requiredTargetIds ?? []) {
+        const position = this.world.getMissionTargetPosition(id);
+        if (position) worldMarkers.push({ id, ...position, target: true });
+      }
+    } else if (objective?.kind === 'kill' && objective.targetGroup === 'armour') {
+      worldMarkers.push(...this.enemies.getMissionTargetPositions('armour', objective.targetIds ?? []).map((target) => ({ ...target, target: true })));
+    }
+    const objectiveBlips: HudObjectiveBlip[] = worldMarkers.map((marker) => {
+      const wx = marker.x - this.player.position.x;
+      const wz = marker.z - this.player.position.z;
+      let dx = (wx * rx + wz * rz) / radarRange;
+      let dz = -(wx * fx + wz * fz) / radarRange;
+      const mag = Math.hypot(dx, dz);
+      if (mag > 0.9) { dx = (dx / mag) * 0.9; dz = (dz / mag) * 0.9; }
+      return { id: marker.id, dx, dz, distance: Math.hypot(wx, wz), target: marker.target };
+    });
+
     this.onHudUpdate({
       phase: this.phase,
       mapId: this.settings.mapId,
@@ -1418,6 +1818,10 @@ export class Engine {
         dps: this.radiationDps,
       },
       multiplayer: this.buildMultiplayerHud(),
+      mission: missionInfo,
+      missionInteractionAvailable: this.missionInteractionAvailable,
+      objectiveBlips,
+      missionResult: this.phase === 'levelclear' ? this.missionResult : null,
     });
   }
 
@@ -1498,10 +1902,17 @@ export class Engine {
 
   dispose(): void {
     this.isDisposed = true;
+    this.frameCallbackPending = false;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
+    window.removeEventListener('error', this.loopErrorListener);
+    window.removeEventListener('unhandledrejection', this.loopRejectionListener);
+    const diagWindow = window as unknown as { __sgLoopDiagnostics?: () => Record<string, unknown>; __sgEngine?: Engine };
+    if (diagWindow.__sgLoopDiagnostics === this.loopDiagnosticsReader) delete diagWindow.__sgLoopDiagnostics;
+    if (diagWindow.__sgEngine === this) delete diagWindow.__sgEngine;
     this.resizeObserver.disconnect();
     window.removeEventListener('resize', this.handleResizeBound);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     window.removeEventListener('keydown', this.handlePerfKey);
     this.perfOverlay?.remove();
 

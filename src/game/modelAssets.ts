@@ -1,7 +1,30 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { skeletonBounds } from './retarget';
 
 const loader = new GLTFLoader();
+// The supplied military/vehicle GLBs are EXT_meshopt_compression-encoded;
+// without this every skinned GLB load fails at runtime.
+loader.setMeshoptDecoder(MeshoptDecoder);
+// The carbon-racing-bike GLBs additionally require KHR_texture_basisu
+// (KTX2/Basis Universal). The transcoder is served locally from
+// public/libs/basis/ (copied from three/examples).
+const ktx2Loader = new KTX2Loader();
+ktx2Loader.setTranscoderPath('/libs/basis/');
+let ktx2Configured = false;
+
+/**
+ * Must be called once a WebGLRenderer exists — KTX2Loader.detectSupport()
+ * queries the GPU for compressed-format support. Idempotent.
+ */
+export function configureModelLoader(renderer: THREE.WebGLRenderer): void {
+  if (ktx2Configured) return;
+  ktx2Configured = true;
+  ktx2Loader.detectSupport(renderer);
+  loader.setKTX2Loader(ktx2Loader);
+}
 const templateCache = new Map<string, Promise<THREE.Object3D | null>>();
 let loadedModelCount = 0;
 
@@ -97,6 +120,44 @@ export function normalizeModelHeight(
   const scaledBox = new THREE.Box3().setFromObject(wrapper);
   const center = scaledBox.getCenter(new THREE.Vector3());
   wrapper.position.set(-center.x, targetCenterY - center.y, -center.z);
+  return wrapper;
+}
+
+/**
+ * Skinned-model variant of normalizeModelHeight. Mesh bounding boxes on
+ * SkinnedMesh assets reflect bind-pose geometry, not the skeleton — the
+ * supplied military GLBs measure ~4x off that way. Joint world positions are
+ * the reliable measure, so scale/center from skeletonBounds() and fall back
+ * to the mesh box only when no skeleton exists.
+ */
+export function normalizeSkinnedModelHeight(
+  source: THREE.Object3D,
+  targetHeight: number,
+  targetCenterY: number,
+): THREE.Group | null {
+  source.updateMatrixWorld(true);
+  const bounds = skeletonBounds(source);
+  const box = bounds
+    ? new THREE.Box3(bounds.min, bounds.max)
+    : new THREE.Box3().setFromObject(source);
+  if (box.isEmpty()) return null;
+  const size = box.getSize(new THREE.Vector3());
+  if (size.y <= 0.0001) return null;
+
+  const wrapper = new THREE.Group();
+  wrapper.add(source);
+  wrapper.scale.setScalar(targetHeight / size.y);
+  wrapper.updateMatrixWorld(true);
+
+  // Re-measure with skeleton bounds under the scaled wrapper.
+  const scaled = skeletonBounds(wrapper) ?? (() => {
+    const b = new THREE.Box3().setFromObject(wrapper);
+    return { min: b.min, max: b.max };
+  })();
+  const cx = (scaled.min.x + scaled.max.x) / 2;
+  const cy = (scaled.min.y + scaled.max.y) / 2;
+  const cz = (scaled.min.z + scaled.max.z) / 2;
+  wrapper.position.set(-cx, targetCenterY - cy, -cz);
   return wrapper;
 }
 

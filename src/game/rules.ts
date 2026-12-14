@@ -21,15 +21,24 @@ export interface MapSpec {
   subtitle: string;
   badgeColor: string;
   playerSpawn: { x: number; y: number; z: number; yaw: number };
+  /** Per-map HUD labels for the shared zone ids (e.g. Sector 09's port zones). */
+  zoneNames?: Partial<Record<ZoneId, { name: string; code: string }>>;
 }
 
 export const MAP_SPECS: Record<MapId, MapSpec> = {
   dusk_yard: {
     id: 'dusk_yard',
     name: 'Sector 09',
-    subtitle: 'Dusk Yard',
+    subtitle: 'Blackout',
     badgeColor: '#f59e0b',
     playerSpawn: { x: 0, y: 0, z: 34.5, yaw: 0 },
+    zoneNames: {
+      landing: { name: 'LZ / EXTRACTION', code: 'LZ-01' },
+      building: { name: 'COMMAND FACILITY', code: 'CMD-OPS' },
+      forest: { name: 'WAREHOUSE', code: 'WH-SE' },
+      restriction: { name: 'VEHICLE DEPOT', code: 'DEPOT-N' },
+      central: { name: 'CONTAINER YARD', code: 'CY-MID' },
+    },
   },
   arctic_outpost: {
     id: 'arctic_outpost',
@@ -182,7 +191,15 @@ export const ZONE_SPECS: Record<ZoneId, ZoneSpec> = {
   },
 };
 
-export function getZoneAt(x: number, z: number, _mapId?: MapId): ZoneId {
+export function getZoneAt(x: number, z: number, mapId?: MapId): ZoneId {
+  if (mapId === 'dusk_yard') {
+    // Sector 09 port layout: LZ south, depot+command north, warehouse east.
+    if (z >= 30) return 'landing';
+    if (z <= -20) return x <= -22 ? 'building' : 'restriction';
+    if (x <= -18) return 'building';
+    if (x >= 18) return 'forest';
+    return 'central';
+  }
   if (z <= -22) return 'restriction';
   if (z >= 21) return 'landing';
   if (x <= -17) return 'building';
@@ -763,6 +780,38 @@ export function getWaveConfig(wave: number, level = 1): WaveConfig {
   };
 }
 
+/** Keep authored campaign wave labels while scaling Easy mission encounters to a fair threat profile. */
+export function getMissionThreatWave(authoredWave: number, level: number): number {
+  return Math.max(1, Math.floor(level)) <= 2
+    ? Math.min(Math.max(1, Math.floor(authoredWave)), 3)
+    : Math.max(1, Math.floor(authoredWave));
+}
+
+/** Order authored spawn points by proximity, excluding points that place actors on top of the player. */
+export function selectMissionSpawnPoints<T extends { x: number; z: number }>(
+  points: readonly T[],
+  playerX: number,
+  playerZ: number,
+  minDistance = 16,
+  avoid?: { x: number; z: number; distance: number },
+): T[] {
+  const seen = new Set<string>();
+  return points
+    .map((point, index) => ({
+      point,
+      index,
+      distanceSq: (point.x - playerX) ** 2 + (point.z - playerZ) ** 2,
+    }))
+    .filter((entry) => {
+      const key = `${Math.round(entry.point.x * 10)}:${Math.round(entry.point.z * 10)}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return entry.distanceSq >= minDistance ** 2 && (!avoid || (entry.point.x - avoid.x) ** 2 + (entry.point.z - avoid.z) ** 2 >= avoid.distance ** 2);
+    })
+    .sort((a, b) => a.distanceSq - b.distanceSq || a.index - b.index)
+    .map((entry) => entry.point);
+}
+
 /**
  * Picks an enemy archetype deterministically from a [0, 1) roll using wave weights.
  */
@@ -1070,7 +1119,8 @@ export interface RadiationZoneSpec {
 
 export const RADIATION_ZONES: Record<MapId, RadiationZoneSpec[]> = {
   dusk_yard: [
-    { x: 2, z: -36, radius: 11, dps: 5, label: 'SECTOR C HOTZONE' },
+    // Fuel-vapour pocket in the depot's NE corner — rewards careful routing.
+    { x: 18, z: -44, radius: 6, dps: 4, label: 'FUEL VAPOR' },
   ],
   arctic_outpost: [
     { x: -14, z: -18, radius: 10, dps: 4, label: 'CRYO LEAK' },

@@ -1,0 +1,1590 @@
+[
+  {
+    "file": "apc-8x8.glb",
+    "sizeKB": 629,
+    "meshCount": 4,
+    "primCount": 20,
+    "matCount": 11,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      2.88,
+      4.216,
+      8.005
+    ],
+    "wheelNodes": [
+      "Wheel_1R",
+      "Wheel_1L",
+      "Wheel_2R",
+      "Wheel_2L",
+      "Wheel_3R",
+      "Wheel_3L",
+      "Wheel_4R",
+      "Wheel_4L"
+    ],
+    "turretNodes": [
+      "Turret",
+      "Gun"
+    ],
+    "nodeCount": 11,
+    "publicName": "apc.glb"
+  },
+  {
+    "file": "battle-tank.glb",
+    "sizeKB": 1914,
+    "meshCount": 3,
+    "primCount": 16,
+    "matCount": 10,
+    "texCount": 13,
+    "imgCount": 13,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      4.096,
+      4.654,
+      10.431
+    ],
+    "wheelNodes": [],
+    "turretNodes": [
+      "Turret",
+      "Gun"
+    ],
+    "nodeCount": 3,
+    "publicName": "tank.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (1).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-1.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (2).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-2.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (3).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-3.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (4).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-4.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (5).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-5.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (6).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-6.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom (7).glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom-7.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike-custom.glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike-custom.glb"
+  },
+  {
+    "file": "bikes-carbon-racing-bike.glb",
+    "sizeKB": 3764,
+    "meshCount": 286,
+    "primCount": 288,
+    "matCount": 31,
+    "texCount": 11,
+    "imgCount": 11,
+    "animCount": 1,
+    "externalUris": 0,
+    "skinned": true,
+    "dims": [
+      7403674.536,
+      6553399.908,
+      6555347.872
+    ],
+    "wheelNodes": [
+      "Reifen_507x100_Vee-Tire",
+      "Reifen_507x100_Vee-Tire_7571",
+      "FrontWheelShadow",
+      "BackWheelShadow"
+    ],
+    "turretNodes": [],
+    "nodeCount": 764,
+    "publicName": "bikes-carbon-racing-bike.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (1).glb",
+    "sizeKB": 501,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bike-motor.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (10).glb",
+    "sizeKB": 559,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-10.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (2).glb",
+    "sizeKB": 501,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-2.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (3).glb",
+    "sizeKB": 501,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-3.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (4).glb",
+    "sizeKB": 559,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-4.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (5).glb",
+    "sizeKB": 560,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-5.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (6).glb",
+    "sizeKB": 560,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-6.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (7).glb",
+    "sizeKB": 559,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-7.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (8).glb",
+    "sizeKB": 559,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-8.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom (9).glb",
+    "sizeKB": 560,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom-9.glb"
+  },
+  {
+    "file": "bikes-cyberpunk-motorbike-custom.glb",
+    "sizeKB": 501,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 2,
+    "texCount": 2,
+    "imgCount": 2,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      36259.872,
+      40756.904,
+      95657.581
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "bikes-cyberpunk-motorbike-custom.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom (1).glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom-1.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom (2).glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom-2.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom (3).glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom-3.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom (4).glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom-4.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom (5).glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom-5.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom (6).glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom-6.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle-custom.glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bikes-urban-bicycle-custom.glb"
+  },
+  {
+    "file": "bikes-urban-bicycle.glb",
+    "sizeKB": 1264,
+    "meshCount": 175,
+    "primCount": 175,
+    "matCount": 23,
+    "texCount": 6,
+    "imgCount": 6,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      33626.382,
+      24649.187,
+      23421.204
+    ],
+    "wheelNodes": [],
+    "turretNodes": [],
+    "nodeCount": 344,
+    "publicName": "bike-city.glb"
+  },
+  {
+    "file": "car-kit-firetruck.glb",
+    "sizeKB": 65,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49143.252,
+      49143.252,
+      106492.754
+    ],
+    "wheelNodes": [
+      "wheel-front-right",
+      "wheel-front-left",
+      "wheel-back-right",
+      "wheel-back-left"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-firetruck.glb"
+  },
+  {
+    "file": "car-kit-police.glb",
+    "sizeKB": 59,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49155,
+      36044.1,
+      95024.299
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-back-right",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-police.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (1).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-1.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (2).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-2.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (3).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-3.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (4).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-4.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (5).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-5.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (6).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-6.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (7).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-7.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (8).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-8.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom (9).glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom-9.glb"
+  },
+  {
+    "file": "car-kit-race-future-custom.glb",
+    "sizeKB": 93,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-kit-race-future-custom.glb"
+  },
+  {
+    "file": "car-kit-race-future.glb",
+    "sizeKB": 53,
+    "meshCount": 3,
+    "primCount": 3,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      39324.735,
+      20724.947,
+      87152.762
+    ],
+    "wheelNodes": [
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 5,
+    "publicName": "car-race.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (1).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-1.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (2).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-2.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (3).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-3.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (4).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-4.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (5).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-5.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (6).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-6.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (7).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-7.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom (8).glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom-8.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports-custom.glb",
+    "sizeKB": 96,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-sedan-sports-custom.glb"
+  },
+  {
+    "file": "car-kit-sedan-sports.glb",
+    "sizeKB": 57,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      42600.299,
+      31132.949,
+      83555.848
+    ],
+    "wheelNodes": [
+      "wheel-back-right",
+      "wheel-back-left",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-sport.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (1).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-1.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (2).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-2.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (3).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-3.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (4).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-4.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (5).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-5.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (6).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-6.glb"
+  },
+  {
+    "file": "car-kit-suv-custom (7).glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom-7.glb"
+  },
+  {
+    "file": "car-kit-suv-custom.glb",
+    "sizeKB": 101,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-kit-suv-custom.glb"
+  },
+  {
+    "file": "car-kit-suv.glb",
+    "sizeKB": 61,
+    "meshCount": 4,
+    "primCount": 4,
+    "matCount": 1,
+    "texCount": 1,
+    "imgCount": 1,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      49148.694,
+      36039.146,
+      83555.841
+    ],
+    "wheelNodes": [
+      "wheel-back",
+      "wheel-back-left",
+      "wheel-back-right",
+      "wheel-front-left",
+      "wheel-front-right"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "car-suv.glb"
+  },
+  {
+    "file": "cargo-truck-6x6.glb",
+    "sizeKB": 1009,
+    "meshCount": 2,
+    "primCount": 13,
+    "matCount": 10,
+    "texCount": 9,
+    "imgCount": 9,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      3.015,
+      3.236,
+      8.7
+    ],
+    "wheelNodes": [
+      "Wheel_FR",
+      "Wheel_FL",
+      "Wheel_MR",
+      "Wheel_ML",
+      "Wheel_BR",
+      "Wheel_BL"
+    ],
+    "turretNodes": [],
+    "nodeCount": 7,
+    "publicName": "cargo-truck-6x6.glb"
+  },
+  {
+    "file": "mrap-4x4.glb",
+    "sizeKB": 739,
+    "meshCount": 4,
+    "primCount": 16,
+    "matCount": 9,
+    "texCount": 9,
+    "imgCount": 9,
+    "animCount": 0,
+    "externalUris": 0,
+    "skinned": false,
+    "dims": [
+      3.115,
+      4.616,
+      7.5
+    ],
+    "wheelNodes": [
+      "Wheel_FR",
+      "Wheel_FL",
+      "Wheel_BR",
+      "Wheel_BL"
+    ],
+    "turretNodes": [
+      "Turret",
+      "Gun"
+    ],
+    "nodeCount": 7,
+    "publicName": "mrap-4x4.glb"
+  }
+]
